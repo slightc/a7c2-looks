@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.pm.PackageManager;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ImageFormat;
@@ -43,7 +45,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class LiveLookActivity extends Activity {
-    private static final int CAMERA_PERMISSION = 101, STORAGE_PERMISSION = 102;
+    private static final int CAMERA_PERMISSION = 101, STORAGE_PERMISSION = 102, PICK_PHOTO = 103;
     private static final ExecutorService FILTERS = Executors.newSingleThreadExecutor();
     private static final ExecutorService PHOTOS = Executors.newSingleThreadExecutor();
     private static final int BACKGROUND = 0xff10151f;
@@ -59,7 +61,11 @@ public final class LiveLookActivity extends Activity {
     private int sensorOrientation;
     private boolean frontFacing;
     private volatile Shot pendingShot;
-    private Button shutter;
+    private Button shutter, cameraSource, lensButton;
+    private Uri albumUri;
+    private Bitmap albumImage, albumGraded;
+    private boolean choosingPhoto, loadingPhoto;
+    private int albumRequest;
     private LiveAdjustments adjustments;
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private final Runnable rebake = this::bakeFilter;
@@ -92,6 +98,10 @@ public final class LiveLookActivity extends Activity {
         manager = getSystemService(CameraManager.class);
         adjustments = new LiveAdjustments(state == null ? null : state.getIntArray("adjustments"));
         original = state != null && state.getBoolean("original");
+        if (state != null) {
+            albumUri = state.getParcelable("album");
+            choosingPhoto = state.getBoolean("choosingPhoto");
+        }
         try {
             entries = new LookLibrary(this).list();
             String id = state == null ? getIntent().getStringExtra("look") : state.getString("look");
@@ -112,6 +122,8 @@ public final class LiveLookActivity extends Activity {
         state.putString("camera", facingId);
         state.putIntArray("adjustments", adjustments.snapshot());
         state.putBoolean("original", original);
+        state.putParcelable("album", albumUri);
+        state.putBoolean("choosingPhoto", choosingPhoto);
         super.onSaveInstanceState(state);
     }
 
@@ -169,14 +181,15 @@ public final class LiveLookActivity extends Activity {
         compare.setText("切换原图 / 滤镜");
         compare.setOnClickListener(v -> {
             original = !original;
-            status.setText(original ? "原图 · 手机摄像头" : "滤镜 · " + entries.get(selected).name);
+            if (albumImage != null) showAlbumImage();
+            updatePreviewStatus();
         });
         controls.addView(compare, new LinearLayout.LayoutParams(0, -2, 1));
         if (multiple) {
-            Button switchCamera = new Button(this);
-            switchCamera.setText("切换镜头");
-            switchCamera.setOnClickListener(v -> switchCamera());
-            controls.addView(switchCamera, new LinearLayout.LayoutParams(0, -2, 1));
+            lensButton = new Button(this);
+            lensButton.setText("切换镜头");
+            lensButton.setOnClickListener(v -> switchCamera());
+            controls.addView(lensButton, new LinearLayout.LayoutParams(0, -2, 1));
         }
         screen.addView(controls);
         LinearLayout shooting = new LinearLayout(this);
@@ -190,6 +203,27 @@ public final class LiveLookActivity extends Activity {
         shutter.setOnClickListener(v -> takePhoto());
         shooting.addView(shutter, new LinearLayout.LayoutParams(0, -2, 1));
         screen.addView(shooting);
+        LinearLayout sources = new LinearLayout(this);
+        Button album = new Button(this);
+        album.setText("从相册选图");
+        album.setOnClickListener(v -> pickPhoto());
+        sources.addView(album, new LinearLayout.LayoutParams(0, -2, 1));
+        cameraSource = new Button(this);
+        cameraSource.setText("返回摄像头");
+        cameraSource.setEnabled(albumUri != null);
+        cameraSource.setOnClickListener(v -> {
+            albumRequest++;
+            loadingPhoto = false;
+            albumUri = null;
+            albumImage = null;
+            albumGraded = null;
+            updateSourceControls();
+            restartCamera();
+            bakeFilter();
+        });
+        sources.addView(cameraSource, new LinearLayout.LayoutParams(0, -2, 1));
+        screen.addView(sources);
+        updateSourceControls();
         setContentView(screen);
     }
 
@@ -275,9 +309,89 @@ public final class LiveLookActivity extends Activity {
         thread = new HandlerThread("a7c2-live-preview");
         thread.start();
         worker = new Handler(thread.getLooper());
+        if (albumUri != null && albumImage == null && !loadingPhoto && !choosingPhoto) loadAlbum(albumUri, false);
+        if (albumImage != null) showAlbumImage();
         bakeFilter();
+        if (albumUri == null && !choosingPhoto && !loadingPhoto) startCameraSource();
+    }
+
+    private void startCameraSource() {
+        if (!foreground) return;
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera();
         else requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+    }
+
+    private void pickPhoto() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*");
+        try {
+            choosingPhoto = true;
+            startActivityForResult(picker, PICK_PHOTO);
+        } catch (android.content.ActivityNotFoundException error) {
+            choosingPhoto = false;
+            status.setText("找不到可选图的相册应用");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_PHOTO || preview == null) return;
+        choosingPhoto = false;
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (uri != null) {
+            loadAlbum(uri, true);
+        } else if (albumUri == null && reader == null && !loadingPhoto) {
+            startCameraSource();
+        }
+    }
+
+    private void loadAlbum(Uri uri, boolean resetComparison) {
+        int request = ++albumRequest;
+        loadingPhoto = true;
+        stopCamera();
+        updateSourceControls();
+        status.setText("正在读取相册图片…");
+        PHOTOS.execute(() -> {
+            try (java.io.InputStream stream = getContentResolver().openInputStream(uri)) {
+                if (stream == null) throw new java.io.IOException("无法打开图片");
+                Bitmap photo = ReferenceImages.read(getApplicationContext(), stream, uri.getLastPathSegment() == null
+                        ? "" : uri.getLastPathSegment());
+                main.post(() -> {
+                    if (isDestroyed() || albumRequest != request) { photo.recycle(); return; }
+                    loadingPhoto = false;
+                    albumUri = uri;
+                    albumImage = photo;
+                    albumGraded = null;
+                    if (resetComparison) original = false;
+                    updateSourceControls();
+                    showAlbumImage();
+                    bakeFilter();
+                });
+            } catch (Exception | OutOfMemoryError error) {
+                main.post(() -> {
+                    if (isDestroyed() || albumRequest != request) return;
+                    loadingPhoto = false;
+                    if (albumImage == null) albumUri = null;
+                    updateSourceControls();
+                    if (albumImage != null) {
+                        showAlbumImage();
+                        bakeFilter();
+                    } else if (!choosingPhoto) startCameraSource();
+                    status.setText("无法读取相册图片");
+                });
+            }
+        });
+    }
+
+    private void updateSourceControls() {
+        boolean albumMode = albumUri != null || loadingPhoto;
+        cameraSource.setEnabled(albumMode);
+        if (lensButton != null) lensButton.setEnabled(!albumMode);
+        preview.setContentDescription(albumMode ? "相册图片滤镜预览" : "手机摄像头滤镜预览");
+    }
+
+    private void showAlbumImage() {
+        preview.showPhoto(original || albumGraded == null ? albumImage : albumGraded);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] values) {
@@ -288,7 +402,7 @@ public final class LiveLookActivity extends Activity {
             else status.setText("允许存储权限后才能保存到相册。");
             return;
         }
-        if (request != CAMERA_PERMISSION) return;
+        if (request != CAMERA_PERMISSION || albumUri != null || loadingPhoto || choosingPhoto) return;
         if (values.length > 0 && values[0] == PackageManager.PERMISSION_GRANTED) openCamera();
         else status.setText("当前未授权摄像头，可在 Android 设置中开启权限。");
     }
@@ -309,20 +423,50 @@ public final class LiveLookActivity extends Activity {
         int request = ++filterGeneration;
         LookLibrary.Entry entry = entries.get(selected);
         LiveAdjustments settings = new LiveAdjustments(adjustments.snapshot());
+        Bitmap source = albumImage;
         FILTERS.execute(() -> {
             if (filterGeneration != request) return;
             LiveGrade next = new LiveGrade(entry.packet, settings);
+            Bitmap rendered;
+            try {
+                rendered = source == null ? null : renderAlbum(source, next);
+            } catch (RuntimeException | OutOfMemoryError error) {
+                main.post(() -> {
+                    if (foreground && filterGeneration == request && source == albumImage) {
+                        status.setText("无法渲染此相册图片");
+                    }
+                });
+                return;
+            }
             main.post(() -> {
-                if (foreground && filterGeneration == request) {
-                    grade = next;
-                    if (pendingShot == null) updatePreviewStatus();
+                if (!foreground || filterGeneration != request || source != albumImage || loadingPhoto) {
+                    if (rendered != null) rendered.recycle();
+                    return;
                 }
+                grade = next;
+                albumGraded = rendered;
+                if (source != null) showAlbumImage();
+                if (pendingShot == null) updatePreviewStatus();
             });
         });
     }
 
+    private static Bitmap renderAlbum(Bitmap source, LiveGrade filter) {
+        Bitmap copy = source.copy(Bitmap.Config.ARGB_8888, true);
+        if (copy == null) throw new IllegalStateException("无法复制预览图片");
+        try {
+            filter.apply(copy);
+            return copy;
+        } catch (RuntimeException | OutOfMemoryError error) {
+            copy.recycle();
+            throw error;
+        }
+    }
+
     private void updatePreviewStatus() {
-        status.setText(original ? "原图 · 手机摄像头" : "滤镜 · " + entries.get(selected).name);
+        if (loadingPhoto) return;
+        String source = albumImage == null ? "手机摄像头" : "相册";
+        status.setText(original ? "原图 · " + source : source + " · " + entries.get(selected).name);
     }
 
     private void switchCamera() {
@@ -339,7 +483,7 @@ public final class LiveLookActivity extends Activity {
 
     private void restartCamera() {
         stopCamera();
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera();
+        startCameraSource();
     }
 
     private Size frameSize(StreamConfigurationMap map, Size photo) {
@@ -591,6 +735,13 @@ public final class LiveLookActivity extends Activity {
             image.setPixels(frame.pixels, 0, frame.width, 0, 0, frame.width, frame.height);
             this.rotation = rotation;
             this.mirror = mirror;
+            invalidate();
+        }
+
+        void showPhoto(Bitmap photo) {
+            image = photo;
+            rotation = 0;
+            mirror = false;
             invalidate();
         }
 
