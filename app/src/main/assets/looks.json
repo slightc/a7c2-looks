@@ -4,6 +4,7 @@
     "asset": "look1.bin",
     "icon_label": "NC",
     "sha256": "ebf94faa3f5d9ad527251afaf6f119d8db20edaa22a16959da8c4caad718aecf",
+    "source_bytes": 18268,
     "source_sha256": "31a7ba45c7eccd8ab7f7747ab35934916f20b35dca1f47861caa5d37632077ae"
   },
   {
@@ -11,6 +12,7 @@
     "asset": "look2.bin",
     "icon_label": "CC",
     "sha256": "4abb329d4f7176c4dab7578ee8314e1f4b9d41f1ecae10fd188ac63953b21bc8",
+    "source_bytes": 18107,
     "source_sha256": "e42c65ebce27c04e7bd4455d4a831ded144f3dce8fdd4b22ca15393d5f78ab4d"
   },
   {
@@ -18,6 +20,7 @@
     "asset": "look3.bin",
     "icon_label": "NN",
     "sha256": "23817f5f5fcfd9d1d7cecdfb08d8db8f1b4a077d32c01a55fdc6c6aace0f52c0",
+    "source_bytes": 18202,
     "source_sha256": "462c76ba7328277ac4a73be2facb05092eaba6bc13fcb5048df0557d9a36e770"
   },
   {
@@ -25,6 +28,7 @@
     "asset": "look4.bin",
     "icon_label": "AS",
     "sha256": "e20c0f1a7d034353c7d81a6b8ad94eb3a834f3b5d40246124470de75012ee873",
+    "source_bytes": 18258,
     "source_sha256": "1b44f51f08df82d8147d4b4ef15f9adf83fe2062480a22f2e7fec998842cd968"
   },
   {
@@ -32,6 +36,7 @@
     "asset": "look5.bin",
     "icon_label": "RP",
     "sha256": "4814a54751be07d45d7354e712d3fd474d1590b430d3c3e1f8dd7dc929c75171",
+    "source_bytes": 18614,
     "source_sha256": "70c99a4c33c0c69749e310c109ec94a251ee73b998af049eb4110bb6eed6f6c3"
   },
   {
@@ -39,6 +44,7 @@
     "asset": "look6.bin",
     "icon_label": "RN",
     "sha256": "671afbd0a85542272eecb70f6a5a2dd9a7067f4174eb830aa6c318b30eb0a4e5",
+    "source_bytes": 18676,
     "source_sha256": "77b7af4bab1f414a6ec3cdeb540b96b8d7bfdc0a88f67ba40e1736bf7fff5b69"
   },
   {

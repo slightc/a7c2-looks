@@ -23,9 +23,10 @@ final class LookLibrary {
         final String id, name, source, cameraName, icon, originalIconLabel;
         final boolean removeIcon, builtIn;
         final byte[] packet;
+        final long sourceBytes;
 
         Entry(String id, String name, String source, String cameraName, String icon, String originalIconLabel,
-              boolean removeIcon, boolean builtIn, byte[] packet) {
+              boolean removeIcon, boolean builtIn, byte[] packet, long sourceBytes) {
             this.id = id;
             this.name = name;
             this.source = source;
@@ -35,6 +36,7 @@ final class LookLibrary {
             this.removeIcon = removeIcon;
             this.builtIn = builtIn;
             this.packet = packet;
+            this.sourceBytes = sourceBytes;
         }
 
         String iconText(String abbreviation, boolean useSt) {
@@ -64,7 +66,7 @@ final class LookLibrary {
             }
             String name = row.getString("name");
             String id = id(packet);
-            entries.add(read(id, new Entry(id, name, "原装", name, "", row.optString("icon_label"), false, true, packet)));
+            entries.add(read(id, new Entry(id, name, "原装", name, "", row.optString("icon_label"), false, true, packet, row.optLong("source_bytes"))));
         }
         File[] files = directory.listFiles((folder, name) -> name.matches("[a-f0-9]{64}\\.json"));
         if (files != null) {
@@ -83,9 +85,20 @@ final class LookLibrary {
     }
 
     synchronized boolean add(LookCodec.Imported look, String source) throws Exception {
+        return add(look, source, 0);
+    }
+
+    synchronized boolean add(LookCodec.Imported look, String source, long sourceBytes) throws Exception {
         String id = id(look.packet);
-        if (find(id) != null) return false;
-        save(new Entry(id, look.name, source, look.name, "", look.iconLabel, false, false, look.packet));
+        Entry existing = find(id);
+        if (existing != null) {
+            if (existing.sourceBytes <= 0 && sourceBytes > 0) {
+                save(new Entry(existing.id, existing.name, existing.source, existing.cameraName, existing.icon,
+                        existing.originalIconLabel, existing.removeIcon, existing.builtIn, existing.packet, sourceBytes));
+            }
+            return false;
+        }
+        save(new Entry(id, look.name, source, look.name, "", look.iconLabel, false, false, look.packet, sourceBytes));
         return true;
     }
 
@@ -99,7 +112,7 @@ final class LookLibrary {
     synchronized void display(Entry old, String cameraName, String icon, boolean removeIcon) throws Exception {
         String name = LookCodec.checkedName(cameraName);
         LookCodec.display(old.packet, icon, removeIcon);
-        save(new Entry(old.id, old.name, old.source, name, icon, old.originalIconLabel, removeIcon, old.builtIn, old.packet));
+        save(new Entry(old.id, old.name, old.source, name, icon, old.originalIconLabel, removeIcon, old.builtIn, old.packet, old.sourceBytes));
     }
 
     byte[] asset(String name) throws IOException {
@@ -119,7 +132,7 @@ final class LookLibrary {
                     data.getString("camera_name"), data.optString("icon"),
                     data.optString("original_icon_label", fallback == null ? "" : fallback.originalIconLabel),
                     data.optBoolean("remove_icon"),
-                    fallback != null, packet);
+                    fallback != null, packet, data.optLong("source_bytes", fallback == null ? 0 : fallback.sourceBytes));
         }
     }
 
@@ -127,7 +140,7 @@ final class LookLibrary {
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建滤镜库");
         JSONObject data = new JSONObject().put("name", entry.name).put("source", entry.source)
                 .put("camera_name", entry.cameraName).put("icon", entry.icon).put("remove_icon", entry.removeIcon)
-                .put("original_icon_label", entry.originalIconLabel)
+                .put("original_icon_label", entry.originalIconLabel).put("source_bytes", entry.sourceBytes)
                 .put("packet", Base64.encodeToString(entry.packet, Base64.NO_WRAP));
         AtomicFile file = new AtomicFile(new File(directory, entry.id + ".json"));
         FileOutputStream output = file.startWrite();

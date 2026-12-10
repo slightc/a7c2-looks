@@ -1,4 +1,4 @@
-# A7C II 滤镜 0.6.5
+# A7C II 滤镜 0.6.6
 
 适用于已安装 A7C II Tools v3.11 机内接口的 Sony ILCE-7CM2。支持 Android 8.0 及以上。
 

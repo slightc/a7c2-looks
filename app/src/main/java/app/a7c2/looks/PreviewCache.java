@@ -12,7 +12,7 @@ import java.util.List;
 
 final class PreviewCache {
     private static final String MODEL = "latent-tone-v2";
-    private static final String DEFAULT_CACHE = "latent-tone-v2-balloon-original";
+    private static final String DEFAULT_CACHE = "latent-tone-v2-balloon-compressed";
     private final Context context;
     private final AtomicFile replacement;
     private volatile int revision;
@@ -36,7 +36,7 @@ final class PreviewCache {
     synchronized boolean customReference() { return replacement.getBaseFile().isFile(); }
 
     synchronized Bitmap original() throws IOException {
-        if (!customReference()) return asset("preview-original.jpg");
+        if (!customReference()) return asset("preview-original.webp");
         try (InputStream input = replacement.openRead()) {
             Bitmap bitmap = BitmapFactory.decodeStream(input);
             if (bitmap == null) throw new IOException("自选参考图不可用");
@@ -124,7 +124,7 @@ final class PreviewCache {
     }
 
     private void clearPreviews() throws IOException {
-        for (String name : new String[]{DEFAULT_CACHE, "latent-tone-v2-balloon", MODEL, "grid-tone-v1"}) {
+        for (String name : new String[]{DEFAULT_CACHE, "latent-tone-v2-balloon-original", "latent-tone-v2-balloon", MODEL, "grid-tone-v1"}) {
             File dir = new File(context.getCacheDir(), name);
             File[] files = dir.listFiles();
             if (files == null) continue;

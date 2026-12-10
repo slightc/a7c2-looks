@@ -32,6 +32,10 @@ import org.json.JSONObject;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -69,6 +73,10 @@ public final class MainActivity extends Activity {
     private JSONObject cloudDetail;
     private Bitmap cloudSample, generatedCloudSample;
     private JSONObject pendingCloudReference;
+    private final Map<String, GalleryCard> cloudCards = new HashMap<>();
+    private final Map<String, String> cloudSampleErrors = new HashMap<>();
+    private final Set<String> cloudSampleJobs = new HashSet<>();
+    private LinearLayout cloudSamplePanel;
     private String sampleId = "";
 
     @Override public void onCreate(Bundle state) {
@@ -234,6 +242,8 @@ public final class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         visibleLoads.clear();
+        cloudCards.clear();
+        cloudSamplePanel = null;
         scroller = scroll;
         scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> loadVisibleImages());
         drawnPage = page;
@@ -365,11 +375,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private GalleryCard galleryCard(String name, String note, String empty) {
-        return galleryCard(name, note, empty, null);
-    }
-
-    private GalleryCard galleryCard(String name, String note, String empty, View more) {
+    private GalleryCard galleryCard(String name, String note, String empty, View more, String size) {
         LinearLayout card = column();
         card.setBackground(background(WHITE));
         card.setClipToOutline(true);
@@ -411,6 +417,11 @@ public final class MainActivity extends Activity {
             caption.setPadding(dp(12), dp(11), dp(2), 0);
             add(caption, footer, 0);
         }
+        if (!size.isEmpty()) {
+            TextView fileSize = label(size, 11, MUTED);
+            fileSize.setPadding(0, 0, 0, dp(8));
+            add(caption, fileSize, 3);
+        }
         add(card, caption, 0);
         return new GalleryCard(card, cover, placeholder, picture);
     }
@@ -428,7 +439,8 @@ public final class MainActivity extends Activity {
         more.setEnabled(busy.isEmpty());
         more.setOnClickListener(anchor -> showLookMenu(entry, anchor));
         String subtitle = entry.iconText(entry.icon, entry.removeIcon) + " · " + entry.source;
-        GalleryCard card = galleryCard(entry.name, subtitle, "生成预览", more);
+        GalleryCard card = galleryCard(entry.name, subtitle, "生成预览", more,
+                entry.sourceBytes > 0 ? "A7Look " + size(entry.sourceBytes) : "滤镜数据 " + size(entry.packet.length));
         String key = previews.key(entry);
         Bitmap thumbnail = images.get(key);
         if (thumbnail != null) card.photo(thumbnail);
@@ -438,6 +450,7 @@ public final class MainActivity extends Activity {
             if (!busy.isEmpty() || !key.equals(previews.key(entry))) return;
             Bitmap ready = images.get(key);
             if (ready != null) { compare(entry, ready); return; }
+            card.cover.setTag(null);
             card.placeholder.setText("正在生成预览…");
             card.cover.setEnabled(false);
             IMAGES.execute(() -> {
@@ -514,10 +527,16 @@ public final class MainActivity extends Activity {
     private interface BitmapLoader { Bitmap load() throws Exception; }
 
     private void bindImage(GalleryCard card, String key, BitmapLoader loader, String missing) {
+        card.cover.setTag(key);
+        loadCardImage(card, key, loader, missing);
+    }
+
+    private void loadCardImage(GalleryCard card, String key, BitmapLoader loader, String missing) {
+        if (!key.equals(card.cover.getTag())) return;
         Bitmap known = images.get(key);
         if (known != null) { card.photo(known); return; }
         if (!card.cover.isAttachedToWindow() || !card.cover.getLocalVisibleRect(new android.graphics.Rect())) {
-            visibleLoads.add(() -> bindImage(card, key, loader, missing));
+            visibleLoads.add(() -> loadCardImage(card, key, loader, missing));
             return;
         }
         IMAGES.execute(() -> {
@@ -527,7 +546,7 @@ public final class MainActivity extends Activity {
             Bitmap result = bitmap;
             boolean error = failed;
             runOnUiThread(() -> {
-                if (isDestroyed()) return;
+                if (isDestroyed() || !key.equals(card.cover.getTag())) return;
                 if (result != null) {
                     images.put(key, result);
                     card.photo(result);
@@ -665,7 +684,7 @@ public final class MainActivity extends Activity {
         } else if (request == IMPORT) {
             work("正在读取 A7Look…", () -> {
                 LookCodec.Imported look = LookCodec.read(open(uri, 64L * 1024 * 1024));
-                boolean added = library.add(look, "文件导入");
+                boolean added = library.add(look, "文件导入", sourceSize(uri));
                 return () -> added(look, added);
             });
         } else if (request == CUBE) {
@@ -720,6 +739,22 @@ public final class MainActivity extends Activity {
         return LookLibrary.limited(input, limit);
     }
 
+    private long sourceSize(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
+        } catch (RuntimeException ignored) {}
+        return 0;
+    }
+
+    private String size(long bytes) {
+        return android.text.format.Formatter.formatShortFileSize(this, bytes);
+    }
+
+    private String cloudSize(JSONObject look) {
+        long bytes = look == null ? 0 : look.optLong("size");
+        return bytes > 0 ? "A7Look " + size(bytes) : look == null ? "" : "A7Look 大小未知";
+    }
+
     private String filename(Uri uri) {
         try (Cursor cursor = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getString(0);
@@ -754,28 +789,53 @@ public final class MainActivity extends Activity {
         int count = 0;
         for (JSONObject post : posts) {
             if (count % 2 == 0) line = galleryRow();
-            JSONObject sample = CloudLooks.asset(post, "sample");
             JSONObject look = CloudLooks.asset(post, "a7look");
-            String generatedKey = sample == null && look != null ? cloudSamples.coverKey(post, look) : null;
-            boolean canGenerate = sample == null && generatedKey == null && look != null;
-            GalleryCard card = galleryCard(post.optString("title"), meta(post),
-                    canGenerate ? "生成样张" : sample == null && generatedKey == null ? "暂无样张" : "正在加载样张…");
-            if (sample != null) bindImage(card, "cloud-cover:" + sample.optString("id"),
-                    () -> CloudLooks.sample(sample, true), "暂无样张");
-            else if (generatedKey != null) bindImage(card, generatedKey, () -> cloudSamples.read(post, look), "生成样张");
-            card.cover.setContentDescription(post.optString("title") + "，查看样张和详情");
-            View.OnClickListener open = view -> { if (busy.isEmpty()) loadDetail(post.optString("id")); };
-            if (canGenerate) {
-                card.cover.setContentDescription(post.optString("title") + "，生成样张");
-                card.cover.setOnClickListener(view -> {
-                    if (busy.isEmpty()) chooseCloudReference(post);
-                });
-            } else card.cover.setOnClickListener(open);
-            card.root.getChildAt(1).setOnClickListener(open);
+            GalleryCard card = galleryCard(post.optString("title"), meta(post), "暂无样张", null, cloudSize(look));
+            cloudCards.put(post.optString("id"), card);
+            updateCloudCard(post, card, null);
             galleryCell(line, card.root, count++ % 2);
         }
         closeRow(line, count);
         if (moreCloud) add(content, button("加载更多", SURFACE, () -> loadCloud(true)), 12);
+    }
+
+    private void updateCloudCard(JSONObject post, GalleryCard card, Bitmap generated) {
+        String id = post.optString("id");
+        JSONObject sample = CloudLooks.asset(post, "sample");
+        JSONObject look = CloudLooks.asset(post, "a7look");
+        boolean running = cloudSampleJobs.contains(id);
+        String error = cloudSampleErrors.get(id);
+        String saved = sample == null && look != null ? cloudSamples.coverKey(post, look) : null;
+        card.cover.setTag(null);
+        card.cover.setEnabled(true);
+        View.OnClickListener open = view -> { if (busy.isEmpty()) loadDetail(id); };
+        card.root.getChildAt(1).setOnClickListener(open);
+        card.cover.setOnClickListener(open);
+        card.cover.setContentDescription(post.optString("title") + "，查看样张和详情");
+        if (sample != null) {
+            card.placeholder.setText("正在加载样张…");
+            bindImage(card, "cloud-cover:" + sample.optString("id"),
+                    () -> CloudLooks.sample(sample, true), "暂无样张");
+        } else if (running || error != null || saved == null) {
+            card.image.setImageDrawable(null);
+            card.image.setVisibility(View.GONE);
+            card.placeholder.setVisibility(View.VISIBLE);
+            String message = running ? "正在生成样张…" : error != null ? "生成失败 · 点按重试"
+                    : look == null ? "暂无样张" : "生成样张";
+            card.placeholder.setText(message);
+            card.cover.setContentDescription(post.optString("title") + "，" + message);
+            if (error != null) card.cover.setTooltipText(error);
+            else card.cover.setTooltipText(null);
+            if (look != null) card.cover.setOnClickListener(view -> {
+                if (busy.isEmpty() && !cloudSampleJobs.contains(id)) chooseCloudReference(post);
+            });
+        } else if (generated != null) {
+            images.put(saved, generated);
+            card.photo(generated);
+        } else {
+            card.placeholder.setText("正在加载样张…");
+            bindImage(card, saved, () -> cloudSamples.read(post, look), "生成样张");
+        }
     }
 
     private void cloudDetailView(JSONObject post) {
@@ -808,7 +868,12 @@ public final class MainActivity extends Activity {
             add(content, label("样张 " + (active + 1) + " / " + samples.size(), 13, MUTED), 5);
         }
         JSONObject asset = CloudLooks.asset(post, "a7look");
-        if (asset != null) showGeneratedSample(post, asset);
+        if (asset != null) {
+            add(content, label(cloudSize(asset), 13, MUTED), 6);
+            cloudSamplePanel = column();
+            add(content, cloudSamplePanel, 0);
+            showGeneratedSample(post, asset);
+        }
         String description = post.optString("description");
         if (!description.isEmpty()) add(content, label(description, 15, INK), 12);
         String attribution = post.optString("attribution");
@@ -829,7 +894,7 @@ public final class MainActivity extends Activity {
             }
             add(content, button("添加到滤镜库", BLUE, () -> work("正在下载并校验滤镜…", () -> {
                 LookCodec.Imported look = CloudLooks.download(asset);
-                boolean added = library.add(look, "云端 · " + post.optString("display_name", "索尼云创"));
+                boolean added = library.add(look, "云端 · " + post.optString("display_name", "索尼云创"), asset.optLong("size"));
                 settings.edit().putString(cloudKey, LookLibrary.id(look.packet)).apply();
                 return () -> added(look, added);
             })), 14);
@@ -837,24 +902,39 @@ public final class MainActivity extends Activity {
     }
 
     private void showGeneratedSample(JSONObject post, JSONObject asset) {
+        LinearLayout panel = cloudSamplePanel;
+        if (panel == null) return;
+        panel.removeAllViews();
+        String id = post.optString("id");
+        boolean generating = cloudSampleJobs.contains(id);
+        if (generating && generatedCloudSample == null) {
+            add(panel, label("正在处理样张…", 14, MUTED), 10);
+            return;
+        }
+        String problem = cloudSampleErrors.get(id);
+        if (problem != null) add(panel, label(problem, 13, MUTED), 8);
         if (generatedCloudSample == null) {
-            add(content, button("生成样张", SURFACE, () -> chooseCloudReference(post)), 10);
+            add(panel, button("生成样张", SURFACE, () -> chooseCloudReference(post)), 10);
             if (cloudSamples.coverKey(post, asset) != null) {
-                add(content, button("清除生成样张", SURFACE, () -> clearCloudSample(post, asset)), 8);
+                add(panel, button("清除生成样张", SURFACE, () -> clearCloudSample(post, asset)), 8);
             }
             return;
         }
-        add(content, title("本机生成样张", 16), 16);
+        add(panel, title("本机生成样张", 16), 16);
         ImageView image = new ImageView(this);
         image.setImageBitmap(generatedCloudSample);
         image.setAdjustViewBounds(true);
         image.setMaxHeight(dp(320));
         image.setContentDescription("本机生成的滤镜样张");
-        add(content, image, 8);
+        add(panel, image, 8);
+        if (generating) {
+            add(panel, label("正在处理样张…", 14, MUTED), 10);
+            return;
+        }
         LinearLayout controls = row();
         cells(controls, button("重新生成", SURFACE, () -> chooseCloudReference(post)),
                 button("清除样张", SURFACE, () -> clearCloudSample(post, asset)));
-        add(content, controls, 8);
+        add(panel, controls, 8);
     }
 
     private void chooseCloudReference(JSONObject post) {
@@ -868,8 +948,8 @@ public final class MainActivity extends Activity {
                         try { startActivityForResult(picker, CLOUD_REFERENCE); }
                         catch (android.content.ActivityNotFoundException error) {
                             pendingCloudReference = null;
-                            status = "找不到可选图的相册应用。";
-                            show();
+                            cloudSampleErrors.put(post.optString("id"), "找不到可选图的相册应用。");
+                            refreshCloudSample(post, null);
                         }
                     }
                 }).setNegativeButton("取消", null).show();
@@ -878,41 +958,65 @@ public final class MainActivity extends Activity {
     private void generateCloudSample(JSONObject post, Uri uri) {
         JSONObject asset = CloudLooks.asset(post, "a7look");
         if (asset == null) return;
-        String oldKey = cloudSamples.coverKey(post, asset);
-        work("正在生成本机样张…", () -> {
+        cloudSampleWork(post, asset, () -> {
             Bitmap reference = uri == null ? previews.original()
                     : ReferenceImages.read(getApplicationContext(), open(uri, 160L * 1024 * 1024), filename(uri));
-            Bitmap generated;
-            try { generated = cloudSamples.generate(post, asset, reference); }
+            try { return cloudSamples.generate(post, asset, reference); }
             finally { reference.recycle(); }
-            return () -> {
-                if (oldKey != null) images.remove(oldKey);
-                if (cloudDetail != null && post.optString("id").equals(cloudDetail.optString("id"))) {
-                    generatedCloudSample = generated;
-                } else if (cloudPage == 0) {
-                    cloudDetail = post;
-                    cloudSample = null;
-                    sampleIndex = 0;
-                    generatedCloudSample = generated;
-                } else {
-                    String newKey = cloudSamples.coverKey(post, asset);
-                    if (newKey != null) images.put(newKey, generated);
-                }
-                status = "已生成本机样张。";
-            };
         });
     }
 
     private void clearCloudSample(JSONObject post, JSONObject asset) {
-        String key = cloudSamples.coverKey(post, asset);
-        work("正在清除本机样张…", () -> {
+        cloudSampleWork(post, asset, () -> {
             cloudSamples.clear(post, asset);
-            return () -> {
-                if (key != null) images.remove(key);
-                generatedCloudSample = null;
-                status = "已清除本机生成的样张。";
-            };
+            return null;
         });
+    }
+
+    private void cloudSampleWork(JSONObject post, JSONObject asset, BitmapLoader action) {
+        String id = post.optString("id");
+        if (!cloudSampleJobs.add(id)) return;
+        String oldKey = cloudSamples.coverKey(post, asset);
+        cloudSampleErrors.remove(id);
+        refreshCloudSample(post, null);
+        IO.execute(() -> {
+            Bitmap output = null;
+            String problem = null;
+            try { output = action.load(); }
+            catch (Exception error) { problem = detail(error); }
+            catch (OutOfMemoryError error) { problem = "内存不足，无法处理这张参考图"; }
+            Bitmap result = output;
+            String error = problem;
+            runOnUiThread(() -> {
+                cloudSampleJobs.remove(id);
+                if (isDestroyed()) {
+                    if (result != null) result.recycle();
+                    return;
+                }
+                if (error != null) cloudSampleErrors.put(id, error);
+                else {
+                    if (oldKey != null) images.remove(oldKey);
+                    if (cloudDetail != null && id.equals(cloudDetail.optString("id"))) {
+                        generatedCloudSample = result;
+                    }
+                }
+                if (page == Page.CLOUD && cloudPage == 0 && cloudDetail == null && busy.isEmpty()) {
+                    loadDetail(id);
+                    return;
+                }
+                refreshCloudSample(post, result);
+            });
+        });
+    }
+
+    private void refreshCloudSample(JSONObject post, Bitmap rendered) {
+        String id = post.optString("id");
+        GalleryCard card = cloudCards.get(id);
+        if (card != null) updateCloudCard(post, card, rendered);
+        if (cloudSamplePanel != null && cloudDetail != null && id.equals(cloudDetail.optString("id"))) {
+            JSONObject asset = CloudLooks.asset(cloudDetail, "a7look");
+            if (asset != null) showGeneratedSample(cloudDetail, asset);
+        }
     }
 
     private String meta(JSONObject post) {
