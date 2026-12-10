@@ -1140,6 +1140,29 @@ public final class MainActivity extends Activity {
                 }).setNegativeButton("取消", null).show();
     }
 
+    private void searchCameras() {
+        work("正在搜索同一 Wi-Fi 上的相机…", () -> {
+            List<String> addresses = CameraDiscovery.find(getApplicationContext());
+            return () -> {
+                if (addresses.isEmpty()) {
+                    status = "未收到相机的 SSDP 响应。确认机身 Wi-Fi 已开启，或手动填写相机 IPv4。";
+                    return;
+                }
+                String[] choices = addresses.toArray(new String[0]);
+                new AlertDialog.Builder(this).setTitle("发现的 Sony 设备")
+                        .setItems(choices, (dialog, index) -> saveAndTestCamera(choices[index]))
+                        .setNegativeButton("取消", null).show();
+                status = "选择一台设备，测试 A7C II Tools 接口。";
+            };
+        });
+    }
+
+    private void saveAndTestCamera(String address) {
+        ip = address;
+        settings.edit().putString("ip", ip).apply();
+        camera(Mode.CONNECT);
+    }
+
     private void settingsView() {
         LinearLayout card = panel(WHITE);
         add(card, title("相机 Wi-Fi IPv4", 19), 0);
@@ -1150,10 +1173,9 @@ public final class MainActivity extends Activity {
         add(card, button("保存并测试连接", BLUE, () -> {
             String value = address.getText().toString().trim();
             if (!isIpv4(value)) { address.setError("请输入有效的 IPv4 地址"); return; }
-            ip = value;
-            settings.edit().putString("ip", ip).apply();
-            camera(Mode.CONNECT);
+            saveAndTestCamera(value);
         }), 15);
+        add(card, button("搜索相机", SURFACE, this::searchCameras), 8);
         add(content, card, 15);
         LinearLayout tools = panel(WHITE);
         add(tools, title("滤镜工具", 19), 0);
