@@ -109,6 +109,20 @@ final class LookLibrary {
         if (file.getBaseFile().exists()) throw new IOException("未能删除滤镜");
     }
 
+    synchronized void rename(String id, String title) throws Exception {
+        Entry entry = find(id);
+        if (entry == null) throw new IOException("滤镜已不存在");
+        if (entry.builtIn) throw new IOException("内置滤镜的标题不能修改");
+        String name = title.trim();
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > 120
+                || name.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("请输入 1–120 个字符的标题");
+        }
+        if (name.equals(entry.name)) return;
+        save(new Entry(entry.id, name, entry.source, entry.cameraName, entry.icon,
+                entry.originalIconLabel, entry.removeIcon, entry.builtIn, entry.packet, entry.sourceBytes));
+    }
+
     synchronized void display(Entry old, String cameraName, String icon, boolean removeIcon) throws Exception {
         String name = LookCodec.checkedName(cameraName);
         LookCodec.display(old.packet, icon, removeIcon);
