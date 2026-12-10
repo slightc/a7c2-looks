@@ -4,7 +4,7 @@ Sony A7C II（ILCE-7CM2）的独立第三方安卓滤镜客户端，支持 Andro
 
 ## 下载 Android APK
 
-[下载 A7C2-Looks-0.6.6.apk](https://github.com/slightc/a7c2-looks/releases/download/v0.6.6/A7C2-Looks-0.6.6.apk) · [查看 v0.6.6 发布说明](https://github.com/slightc/a7c2-looks/releases/tag/v0.6.6)
+[下载 A7C2-Looks-0.6.7.apk](https://github.com/slightc/a7c2-looks/releases/download/v0.6.7/A7C2-Looks-0.6.7.apk) · [查看 v0.6.7 发布说明](https://github.com/slightc/a7c2-looks/releases/tag/v0.6.7)
 
 支持 Android 8.0 及以上。覆盖安装需要与现有版本使用相同的签名证书。APK 的 SHA-256 见发布说明。
 
