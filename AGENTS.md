@@ -7,6 +7,7 @@ Sony A7C II（ILCE-7CM2）安卓滤镜客户端。目标机身为固件 2.01，�
 ## 代码入口
 
 - `MainActivity.java` 管理滤镜库、云创、相机和设置界面。
+- `LiveLookActivity.java` 管理手机 Camera2 生命周期，`CameraFrame.java` 读取带步长的 YUV，`LookLut.java` 从静态色彩模型烘焙实时预览 LUT。
 - `CameraClient.java` 处理 SSH 主机密钥、网络选择、机身能力检查和命令。
 - `LookCodec.java` 编解码滤镜和图标，`LookLibrary.java` 按色彩载荷去重并持久化显示配置。
 - `PreviewCache.java` 管理参考图和缓存。`PreviewColor.java`、`LatentGrid.java` 负责预览，`CubeConverter.java` 负责离线拟合。

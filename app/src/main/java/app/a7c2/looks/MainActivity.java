@@ -348,8 +348,9 @@ public final class MainActivity extends Activity {
         final FrameLayout cover;
         final TextView placeholder;
         final ImageView image;
-        GalleryCard(LinearLayout root, FrameLayout cover, TextView placeholder, ImageView image) {
-            this.root = root; this.cover = cover; this.placeholder = placeholder; this.image = image;
+        final LinearLayout subtitle;
+        GalleryCard(LinearLayout root, FrameLayout cover, TextView placeholder, ImageView image, LinearLayout subtitle) {
+            this.root = root; this.cover = cover; this.placeholder = placeholder; this.image = image; this.subtitle = subtitle;
         }
         void photo(Bitmap bitmap) {
             image.setImageBitmap(bitmap);
@@ -389,13 +390,16 @@ public final class MainActivity extends Activity {
         TextView secondary = label(note, 12, MUTED);
         secondary.setSingleLine();
         secondary.setEllipsize(TextUtils.TruncateAt.END);
-        add(caption, secondary, 3);
+        LinearLayout subtitle = row();
+        subtitle.setMinimumHeight(dp(22));
+        subtitle.addView(secondary, new LinearLayout.LayoutParams(0, -2, 1));
+        add(caption, subtitle, 3);
         add(card, caption, 0);
-        return new GalleryCard(card, cover, placeholder, picture);
+        return new GalleryCard(card, cover, placeholder, picture, subtitle);
     }
 
     private View localCard(LookLibrary.Entry entry) {
-        GalleryCard card = galleryCard(entry.name, entry.source, "生成预览");
+        GalleryCard card = galleryCard(entry.name, entry.cameraName, "生成预览");
         String key = previews.key(entry);
         Bitmap thumbnail = images.get(key);
         if (thumbnail != null) card.photo(thumbnail);
@@ -404,10 +408,9 @@ public final class MainActivity extends Activity {
         glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);
         glyph.setBackgroundColor(0xff000000);
         renderIcon(glyph, entry, entry.icon, entry.removeIcon);
-        FrameLayout.LayoutParams glyphLayout = new FrameLayout.LayoutParams(dp(42), dp(30), Gravity.TOP | Gravity.END);
-        glyphLayout.topMargin = dp(8);
-        glyphLayout.rightMargin = dp(8);
-        card.cover.addView(glyph, glyphLayout);
+        LinearLayout.LayoutParams glyphLayout = new LinearLayout.LayoutParams(dp(29), dp(21));
+        glyphLayout.rightMargin = dp(7);
+        card.subtitle.addView(glyph, 0, glyphLayout);
         card.cover.setContentDescription(entry.name + "，生成预览或比较原图");
         card.cover.setOnClickListener(view -> {
             if (!busy.isEmpty() || !key.equals(previews.key(entry))) return;
@@ -437,11 +440,12 @@ public final class MainActivity extends Activity {
         });
         card.root.getChildAt(1).setOnClickListener(view -> {
             if (!busy.isEmpty()) return;
-            String[] actions = entry.builtIn ? new String[]{"选用并写入槽位", "设置机内显示"}
-                    : new String[]{"选用并写入槽位", "设置机内显示", "从滤镜库删除"};
+            String[] actions = entry.builtIn ? new String[]{"选用并写入槽位", "用手机相机预览", "设置机内显示"}
+                    : new String[]{"选用并写入槽位", "用手机相机预览", "设置机内显示", "从滤镜库删除"};
             new AlertDialog.Builder(this).setTitle(entry.name).setItems(actions, (dialog, which) -> {
                 if (which == 0) { select(entry); navigate(Page.CAMERA); }
-                else if (which == 1) displayDialog(entry);
+                else if (which == 1) openLivePreview(entry);
+                else if (which == 2) displayDialog(entry);
                 else confirmDelete(entry);
             }).show();
         });
@@ -841,6 +845,10 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void openLivePreview(LookLibrary.Entry entry) {
+        startActivity(new Intent(this, LiveLookActivity.class).putExtra("look", entry.id));
+    }
+
     private void cameraView() {
         LookLibrary.Entry entry = current();
         LinearLayout card = panel(SELECTED);
@@ -852,6 +860,7 @@ public final class MainActivity extends Activity {
         else cells(actions, button("选择滤镜", WHITE, this::pickLook));
         add(card, actions, 10);
         add(content, card, 16);
+        if (entry != null) add(content, button("用手机相机实时预览", SURFACE, () -> openLivePreview(entry)), 10);
         add(content, label("目标自订槽位", 16, MUTED), 16);
         LinearLayout slots = row();
         Button[] buttons = new Button[6];

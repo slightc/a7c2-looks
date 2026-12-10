@@ -1,4 +1,4 @@
-# A7C II 滤镜 0.4.0
+# A7C II 滤镜 0.5.0
 
 适用于已安装 A7C II Tools v3.11 机内接口的 Sony ILCE-7CM2。支持 Android 8.0 及以上。
 
@@ -14,11 +14,17 @@
 
 默认参考图是 Matthias Süßen 的 [布拉诺彩色房屋](https://commons.wikimedia.org/wiki/File:Colourful_houses_in_Burano(Venice)-msu-2023-0I9A6654-.jpg)，按 CC BY-SA 4.0 分发。设置可选普通图片或 RAW。RAW 通过 LibRaw 0.22.0 本地解码至 sRGB，使用相机白平衡，从 RAW 像素生成底图。已核对 Sony A7C II/A6000 ARW 和一份 DNG，其他机型和压缩类型取决于解码器支持。底图最长边 1200 px，不上传参考图。
 
-换参考图清除旧预览，按当前滤镜库顺序重建前 50 张，其余按需生成。滤镜卡片展示实际入包的 26×19 机内图标；原装滤镜保留，用户添加的滤镜可以删除。
+换参考图清除旧预览，按当前滤镜库顺序重建前 50 张，其余按需生成。滤镜卡片在副标题展示实际入包的 26×19 机内图标和机内名称；原装滤镜保留，用户添加的滤镜可以删除。
 
 本地 A7Look /2 预览用 A7C II Tools v3.11 的非线性色彩网格响应，色调仍近似，尚未重现完整矩阵、CC1 色度和机身 ISP。离线 CUBE 拟合继续使用原先的配套网格响应。Classic Chrome 的网格在 1,331 个 RGB 点与上游 Python 输出逐通道一致。另以 [上游历史直出样片](https://github.com/QAQLeonard/a7c2-tools/blob/v3.11/README.zh-CN.md#滤镜效果对比) 做并排比较。历史样片采用旧版配方且曝光等参数有变化，绿植等场景仍存在明显色差。
 
 导入 A7Look 和离线转换 CUBE 位于「设置 → 滤镜工具」。
+
+## 手机相机实时预览
+
+从本地滤镜的菜单选择「用手机相机预览」，或在「相机」页点「用手机相机实时预览」。授权后可以实时切换滤镜、原图和镜头。退出预览会关闭手机摄像头。这一流程不需要连接 A7C II，也不写入机身。
+
+实现参考 [sony-look-lab](https://github.com/slightc/sony-look-lab) 的先烘焙 33³ LUT、再逐帧查表的方式。Android 读取 Camera2 的 YUV 输出，并在后台用预先烘焙的 LUT 做三线性插值。输入是手机已处理的摄像头画面。sony-look-lab 内置的 A7M5 外观数据与本项目可导入的 A7C II A7Look 使用不同参数来源，因此实时预览的 LUT 从本项目现有的 `PreviewColor` 烘焙，两者共用同一颜色模型。
 
 ## 构建和资源
 
