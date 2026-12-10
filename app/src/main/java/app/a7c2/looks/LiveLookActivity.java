@@ -2,6 +2,7 @@ package app.a7c2.looks;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -14,6 +15,7 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureFailure;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
@@ -30,14 +32,20 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class LiveLookActivity extends Activity {
-    private static final int CAMERA_PERMISSION = 101;
+    private static final int CAMERA_PERMISSION = 101, STORAGE_PERMISSION = 102;
+    private static final ExecutorService FILTERS = Executors.newSingleThreadExecutor();
+    private static final ExecutorService PHOTOS = Executors.newSingleThreadExecutor();
     private static final int BACKGROUND = 0xff10151f;
     private static final long FRAME_PERIOD_MS = 30;
     private List<LookLibrary.Entry> entries;
@@ -46,16 +54,32 @@ public final class LiveLookActivity extends Activity {
     private Handler worker;
     private CameraDevice camera;
     private CameraCaptureSession session;
-    private ImageReader reader;
+    private ImageReader reader, stillReader;
+    private Size stillSize;
+    private int sensorOrientation;
+    private boolean frontFacing;
+    private volatile Shot pendingShot;
+    private Button shutter;
+    private LiveAdjustments adjustments;
+    private final Handler main = new Handler(android.os.Looper.getMainLooper());
+    private final Runnable rebake = this::bakeFilter;
+    private final Runnable shotTimeout = () -> {
+        Shot shot = pendingShot;
+        if (shot != null && !shot.received) {
+            finishShot(shot, "拍照超时，请重试");
+            restartCamera();
+        }
+    };
     private volatile int generation;
-    private int filterGeneration;
+    private volatile int filterGeneration;
     private String facingId;
     private boolean foreground;
     private volatile boolean original;
-    private volatile LookLut lut;
+    private volatile LiveGrade grade;
     private long lastFrame;
     // 处理线程借用此缓冲区，直到 UI 线程复制完像素并清除 frameQueued。
     private CameraFrame frameBuffer;
+    private byte[] lumaBuffer;
     private final AtomicBoolean frameQueued = new AtomicBoolean();
     private PreviewView preview;
     private TextView status;
@@ -66,6 +90,8 @@ public final class LiveLookActivity extends Activity {
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
         manager = getSystemService(CameraManager.class);
+        adjustments = new LiveAdjustments(state == null ? null : state.getIntArray("adjustments"));
+        original = state != null && state.getBoolean("original");
         try {
             entries = new LookLibrary(this).list();
             String id = state == null ? getIntent().getStringExtra("look") : state.getString("look");
@@ -84,6 +110,8 @@ public final class LiveLookActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         if (entries != null && !entries.isEmpty()) state.putString("look", entries.get(selected).id);
         state.putString("camera", facingId);
+        state.putIntArray("adjustments", adjustments.snapshot());
+        state.putBoolean("original", original);
         super.onSaveInstanceState(state);
     }
 
@@ -130,6 +158,7 @@ public final class LiveLookActivity extends Activity {
                 if (position == selected) return;
                 selected = position;
                 original = false;
+                grade = null;
                 bakeFilter();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
@@ -150,7 +179,93 @@ public final class LiveLookActivity extends Activity {
             controls.addView(switchCamera, new LinearLayout.LayoutParams(0, -2, 1));
         }
         screen.addView(controls);
+        LinearLayout shooting = new LinearLayout(this);
+        Button tune = new Button(this);
+        tune.setText("调整参数");
+        tune.setOnClickListener(v -> showAdjustments());
+        shooting.addView(tune, new LinearLayout.LayoutParams(0, -2, 1));
+        shutter = new Button(this);
+        shutter.setText("拍照");
+        shutter.setEnabled(false);
+        shutter.setOnClickListener(v -> takePhoto());
+        shooting.addView(shutter, new LinearLayout.LayoutParams(0, -2, 1));
+        screen.addView(shooting);
         setContentView(screen);
+    }
+
+    private void showAdjustments() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(20), dp(8), dp(20), dp(12));
+        scroll.addView(fields);
+        SeekBar[] sliders = new SeekBar[LiveAdjustments.Control.values().length];
+        for (LiveAdjustments.Control control : LiveAdjustments.Control.values()) {
+            if (control == LiveAdjustments.Control.WB_PRESET) continue;
+            TextView label = new TextView(this);
+            label.setText(control.label + "  " + control.format(adjustments.get(control)));
+            fields.addView(label);
+            SeekBar slider = new SeekBar(this);
+            sliders[control.ordinal()] = slider;
+            slider.setMax(control.max - control.min);
+            slider.setProgress(adjustments.get(control) - control.min);
+            slider.setContentDescription(control.label);
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    int value = progress + control.min;
+                    adjustments.set(control, value);
+                    label.setText(control.label + "  " + control.format(value));
+                    parameterChanged();
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) {}
+                @Override public void onStopTrackingTouch(SeekBar bar) {}
+            });
+            fields.addView(slider, new LinearLayout.LayoutParams(-1, dp(36)));
+        }
+        SeekBar kelvin = sliders[LiveAdjustments.Control.KELVIN.ordinal()];
+        Spinner whiteBalance = new Spinner(this, Spinner.MODE_DIALOG);
+        whiteBalance.setPrompt("白平衡预设");
+        ArrayAdapter<String> presets = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
+        presets.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        for (LiveAdjustments.WhiteBalance preset : LiveAdjustments.WhiteBalance.values()) presets.add(preset.label);
+        whiteBalance.setAdapter(presets);
+        int active = adjustments.get(LiveAdjustments.Control.WB_PRESET);
+        whiteBalance.setSelection(active);
+        kelvin.setEnabled(active == LiveAdjustments.WhiteBalance.MANUAL.ordinal());
+        whiteBalance.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                kelvin.setEnabled(position == LiveAdjustments.WhiteBalance.MANUAL.ordinal());
+                if (position == adjustments.get(LiveAdjustments.Control.WB_PRESET)) return;
+                adjustments.set(LiveAdjustments.Control.WB_PRESET, position);
+                parameterChanged();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        fields.addView(whiteBalance, LiveAdjustments.Control.KELVIN.ordinal() * 2,
+                new LinearLayout.LayoutParams(-1, dp(46)));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("预览与拍照参数").setView(scroll)
+                .setNeutralButton("重置", null).setPositiveButton("完成", null).create();
+        dialog.setOnShowListener(v -> dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(button -> {
+            for (LiveAdjustments.Control control : LiveAdjustments.Control.values()) {
+                SeekBar slider = sliders[control.ordinal()];
+                if (slider != null) slider.setProgress(control.initial - control.min);
+            }
+            adjustments.set(LiveAdjustments.Control.WB_PRESET, 0);
+            whiteBalance.setSelection(0);
+            kelvin.setEnabled(false);
+            parameterChanged();
+        }));
+        dialog.show();
+        dialog.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        dialog.getWindow().setGravity(Gravity.BOTTOM);
+        dialog.getWindow().setLayout(-1, getResources().getDisplayMetrics().heightPixels * 3 / 5);
+    }
+
+    private void parameterChanged() {
+        original = false;
+        filterGeneration++;
+        main.removeCallbacks(rebake);
+        main.postDelayed(rebake, 70);
     }
 
     @Override protected void onStart() {
@@ -167,7 +282,13 @@ public final class LiveLookActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] values) {
         super.onRequestPermissionsResult(request, permissions, values);
-        if (request != CAMERA_PERMISSION || !foreground) return;
+        if (!foreground) return;
+        if (request == STORAGE_PERMISSION) {
+            if (values.length > 0 && values[0] == PackageManager.PERMISSION_GRANTED) takePhoto();
+            else status.setText("允许存储权限后才能保存到相册。");
+            return;
+        }
+        if (request != CAMERA_PERMISSION) return;
         if (values.length > 0 && values[0] == PackageManager.PERMISSION_GRANTED) openCamera();
         else status.setText("当前未授权摄像头，可在 Android 设置中开启权限。");
     }
@@ -175,6 +296,7 @@ public final class LiveLookActivity extends Activity {
     @Override protected void onStop() {
         foreground = false;
         filterGeneration++;
+        main.removeCallbacks(rebake);
         stopCamera();
         if (thread != null) thread.quitSafely();
         worker = null;
@@ -183,21 +305,24 @@ public final class LiveLookActivity extends Activity {
     }
 
     private void bakeFilter() {
-        Handler current = worker;
-        if (current == null || entries.isEmpty()) return;
+        if (!foreground || entries.isEmpty()) return;
         int request = ++filterGeneration;
         LookLibrary.Entry entry = entries.get(selected);
-        lut = null;
-        status.setText("正在准备滤镜…");
-        current.post(() -> {
-            LookLut next = new LookLut(entry.packet);
-            runOnUiThread(() -> {
+        LiveAdjustments settings = new LiveAdjustments(adjustments.snapshot());
+        FILTERS.execute(() -> {
+            if (filterGeneration != request) return;
+            LiveGrade next = new LiveGrade(entry.packet, settings);
+            main.post(() -> {
                 if (foreground && filterGeneration == request) {
-                    lut = next;
-                    status.setText(original ? "原图 · 手机摄像头" : "滤镜 · " + entry.name);
+                    grade = next;
+                    if (pendingShot == null) updatePreviewStatus();
                 }
             });
         });
+    }
+
+    private void updatePreviewStatus() {
+        status.setText(original ? "原图 · 手机摄像头" : "滤镜 · " + entries.get(selected).name);
     }
 
     private void switchCamera() {
@@ -206,21 +331,30 @@ public final class LiveLookActivity extends Activity {
             if (ids.length < 2) return;
             int index = Arrays.asList(ids).indexOf(facingId);
             facingId = ids[(index + 1) % ids.length];
-            stopCamera();
-            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera();
+            restartCamera();
         } catch (Exception error) {
             status.setText("无法切换镜头：" + error.getMessage());
         }
     }
 
-    private Size frameSize(StreamConfigurationMap map) {
+    private void restartCamera() {
+        stopCamera();
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera();
+    }
+
+    private Size frameSize(StreamConfigurationMap map, Size photo) {
         Size[] sizes = map.getOutputSizes(ImageFormat.YUV_420_888);
         if (sizes == null || sizes.length == 0) throw new IllegalStateException("摄像头没有可用的预览尺寸");
         Size best = sizes[0];
-        long bestScore = Long.MAX_VALUE;
+        double bestScore = Double.POSITIVE_INFINITY;
+        double ratio = photo.getWidth() / (double) photo.getHeight();
         for (Size size : sizes) {
-            long area = (long) size.getWidth() * size.getHeight();
-            long score = Math.abs(area - 640L*480) + (area > 1280L*720 ? 10000000L : 0);
+            double area = (double) size.getWidth() * size.getHeight();
+            boolean tooLarge = size.getWidth() > Math.min(1920, photo.getWidth() / 2)
+                    || size.getHeight() > Math.min(1080, photo.getHeight() / 2);
+            double aspectError = Math.abs(Math.log(size.getWidth() / (double) size.getHeight() / ratio));
+            double score = (tooLarge ? 100 : 0) + aspectError * 100
+                    + (tooLarge ? Math.log(area) : -Math.log(area));
             if (score < bestScore) { best = size; bestScore = score; }
         }
         return best;
@@ -229,18 +363,26 @@ public final class LiveLookActivity extends Activity {
     private void openCamera() {
         if (facingId == null) { status.setText("手机没有可用摄像头"); return; }
         final int request = ++generation;
-        Handler main = new Handler(getMainLooper());
         try {
             CameraCharacteristics config = manager.getCameraCharacteristics(facingId);
             StreamConfigurationMap map = config.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if (map == null) throw new IllegalStateException("摄像头没有可用的输出配置");
-            Size size = frameSize(map);
+            Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
+            if (jpegSizes == null || jpegSizes.length == 0) throw new IllegalStateException("摄像头没有可用的拍照尺寸");
+            stillSize = Arrays.stream(jpegSizes).max(java.util.Comparator.comparingLong(
+                    size -> (long) size.getWidth() * size.getHeight())).get();
+            Size size = frameSize(map, stillSize);
             Integer sensor = config.get(CameraCharacteristics.SENSOR_ORIENTATION);
             Integer facing = config.get(CameraCharacteristics.LENS_FACING);
             boolean front = facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
+            sensorOrientation = sensor == null ? 0 : sensor;
+            frontFacing = front;
 
             reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
             ImageReader target = reader;
+            stillReader = ImageReader.newInstance(stillSize.getWidth(), stillSize.getHeight(), ImageFormat.JPEG, 2);
+            ImageReader jpeg = stillReader;
+            jpeg.setOnImageAvailableListener(source -> onPhoto(source, request), worker);
             target.setOnImageAvailableListener(source -> frame(source, request, sensor == null ? 0 : sensor, front), worker);
             manager.openCamera(facingId, new CameraDevice.StateCallback() {
                 @Override public void onOpened(CameraDevice opened) {
@@ -250,11 +392,15 @@ public final class LiveLookActivity extends Activity {
                         Surface surface = target.getSurface();
                         CaptureRequest.Builder capture = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                         capture.addTarget(surface);
-                        opened.createCaptureSession(java.util.Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
+                        opened.createCaptureSession(Arrays.asList(surface, jpeg.getSurface()), new CameraCaptureSession.StateCallback() {
                             @Override public void onConfigured(CameraCaptureSession configured) {
                                 if (!foreground || request != generation) { configured.close(); return; }
                                 session = configured;
-                                try { session.setRepeatingRequest(capture.build(), null, main); }
+                                try {
+                                    session.setRepeatingRequest(capture.build(), null, main);
+                                    shutter.setEnabled(true);
+                                    shutter.setText("拍照 · " + stillSize.getWidth() + " × " + stillSize.getHeight());
+                                }
                                 catch (CameraAccessException | IllegalStateException error) { failed(request, error.getMessage()); }
                             }
                             @Override public void onConfigureFailed(CameraCaptureSession configured) {
@@ -295,6 +441,14 @@ public final class LiveLookActivity extends Activity {
             reader = null;
             if (worker == null || !worker.post(retired::close)) retired.close();
         }
+        if (stillReader != null) {
+            ImageReader retired = stillReader;
+            stillReader = null;
+            if (worker == null || !worker.post(retired::close)) retired.close();
+        }
+        main.removeCallbacks(shotTimeout);
+        pendingShot = null;
+        if (shutter != null) shutter.setEnabled(false);
         if (preview != null) preview.clear();
     }
 
@@ -312,7 +466,14 @@ public final class LiveLookActivity extends Activity {
                 frameBuffer = new CameraFrame(crop.width(), crop.height());
             }
             CameraFrame frame = frameBuffer;
-            frame.convert(plane(planes[0]), plane(planes[1]), plane(planes[2]), crop.left, crop.top, original ? null : lut);
+            LiveGrade filter = original ? null : grade;
+            boolean spatial = filter != null && filter.spatial();
+            frame.convert(plane(planes[0]), plane(planes[1]), plane(planes[2]), crop.left, crop.top,
+                    filter == null || spatial ? null : filter.lut());
+            if (spatial) {
+                lumaBuffer = filter.lumaBuffer(frame.width, frame.height, lumaBuffer);
+                filter.apply(frame, lumaBuffer);
+            }
             runOnUiThread(() -> {
                 try {
                     if (!foreground || request != generation) return;
@@ -324,6 +485,81 @@ public final class LiveLookActivity extends Activity {
         } catch (RuntimeException error) {
             if (queued) frameQueued.set(false);
         }
+    }
+
+    private static final class Shot {
+        final int generation;
+        final byte[] packet;
+        final int[] adjustments;
+        volatile boolean received;
+        Shot(int generation, byte[] packet, int[] adjustments) {
+            this.generation = generation;
+            this.packet = packet;
+            this.adjustments = adjustments;
+        }
+    }
+
+    private void takePhoto() {
+        if (pendingShot != null || session == null || camera == null || stillReader == null) return;
+        if (android.os.Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_PERMISSION);
+            return;
+        }
+        Shot shot = new Shot(generation, original ? null : entries.get(selected).packet, adjustments.snapshot());
+        pendingShot = shot;
+        shutter.setEnabled(false);
+        status.setText("正在拍照…");
+        try {
+            CaptureRequest.Builder capture = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+            capture.addTarget(stillReader.getSurface());
+            int screen = getWindowManager().getDefaultDisplay().getRotation() * 90;
+            int rotation = (sensorOrientation + (frontFacing ? screen : -screen) + 360) % 360;
+            capture.set(CaptureRequest.JPEG_ORIENTATION, rotation);
+            capture.set(CaptureRequest.JPEG_QUALITY, (byte) 97);
+            session.capture(capture.build(), new CameraCaptureSession.CaptureCallback() {
+                @Override public void onCaptureFailed(CameraCaptureSession session, CaptureRequest request, CaptureFailure failure) {
+                    finishShot(shot, "拍照失败，请重试");
+                }
+            }, main);
+            main.postDelayed(shotTimeout, 10000);
+        } catch (CameraAccessException | IllegalStateException error) {
+            finishShot(shot, "无法拍照：" + error.getMessage());
+        }
+    }
+
+    private void onPhoto(ImageReader source, int generation) {
+        Shot shot = pendingShot;
+        try (Image image = source.acquireNextImage()) {
+            if (image == null || shot == null || shot.generation != generation || shot.received) return;
+            java.nio.ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+            byte[] jpeg = new byte[buffer.remaining()];
+            buffer.get(jpeg);
+            shot.received = true;
+            PHOTOS.execute(() -> {
+                String message;
+                try {
+                    LivePhoto.save(getApplicationContext(), jpeg, shot.packet, shot.adjustments);
+                    message = "已保存全分辨率照片到相册";
+                } catch (Exception | OutOfMemoryError error) {
+                    message = error instanceof OutOfMemoryError ? "可用内存不足，无法处理全分辨率照片"
+                            : "保存失败：" + error.getMessage();
+                }
+                String result = message;
+                main.post(() -> finishShot(shot, result));
+            });
+        } catch (RuntimeException | OutOfMemoryError error) {
+            if (shot != null) main.post(() -> finishShot(shot, "无法读取全分辨率照片"));
+        }
+    }
+
+    private void finishShot(Shot shot, String message) {
+        if (pendingShot != shot) return;
+        pendingShot = null;
+        main.removeCallbacks(shotTimeout);
+        shutter.setEnabled(session != null);
+        status.setText(message);
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private static CameraFrame.Plane plane(Image.Plane value) {

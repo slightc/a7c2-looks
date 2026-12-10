@@ -396,7 +396,7 @@ public final class MainActivity extends Activity {
     }
 
     private View localCard(LookLibrary.Entry entry) {
-        GalleryCard card = galleryCard(entry.name, entry.iconText(entry.icon, entry.removeIcon) + " · " + entry.cameraName, "生成预览");
+        GalleryCard card = galleryCard(entry.name, entry.iconText(entry.icon, entry.removeIcon) + " · " + entry.source, "生成预览");
         String key = previews.key(entry);
         Bitmap thumbnail = images.get(key);
         if (thumbnail != null) card.photo(thumbnail);

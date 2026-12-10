@@ -17,12 +17,14 @@ final class LookLut {
 
     private final int[] colors = new int[SIZE * STRIDE];
 
-    LookLut(byte[] packet) {
+    LookLut(byte[] packet, LiveAdjustments adjustments) {
         int index = 0;
         for (int r = 0; r < SIZE; r++) for (int g = 0; g < SIZE; g++) for (int b = 0; b < SIZE; b++) {
             colors[index++] = 0xff000000 | ((r*255+16)/32 << 16) | ((g*255+16)/32 << 8) | (b*255+16)/32;
         }
+        adjustments.applyBeforeLook(colors);
         new PreviewColor(packet).apply(colors);
+        adjustments.applyAfterLook(colors);
     }
 
     int apply(int r, int g, int b) {
