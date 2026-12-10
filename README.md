@@ -1,7 +1,14 @@
 # A7C II 滤镜 0.6.6
 
-适用于已安装 A7C II Tools v3.11 机内接口的 Sony ILCE-7CM2。支持 Android 8.0 及以上。
+Sony A7C II（ILCE-7CM2）的独立第三方安卓滤镜客户端，支持 Android 8.0 及以上。
 
+## 与 A7C II Tools 的关系
+
+- **A7C II Tools** 是 QAQLeonard 维护的上游桌面项目，负责生成和安装兼容固件，并提供本 App 写入滤镜所需的机内接口。[上游项目](https://github.com/QAQLeonard/a7c2-tools)
+- **A7C II Looks** 负责手机端的滤镜管理、预览，以及通过 Wi-Fi 向已安装机内接口的相机写入滤镜。连接相机和写入槽位以 **A7C II Tools v3.11** 的「索尼云创内置接口」为兼容目标。初次安装固件请使用上游桌面工具。[v3.11 发布页](https://github.com/QAQLeonard/a7c2-tools/releases/tag/v3.11)
+- 本 App 的六款内置外观来自上游 v3.11 发布包。本地 A7Look /2 预览参考了上游的色彩网格模型。详见下文「构建和资源」及随包的[上游署名和许可](app/src/main/assets/notices/)。
+
+感谢 **QAQLeonard 和 A7C II Tools 的贡献者**公开分享机内接口、A7Look 配方和色彩研究，让这些滤镜可以在安卓上预览和管理。
 
 ## 快速开始：连接相机并更新滤镜
 
