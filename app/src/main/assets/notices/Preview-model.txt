@@ -1,0 +1,4 @@
+LatentGrid.java ports the residual-grid response and calibrated coefficients from A7C II Tools v3.11:
+https://github.com/QAQLeonard/a7c2-tools/tree/v3.11/src/looks/looktool/r5fit
+See the separately bundled A7C2 Tools and R5ColorLab license notices. The phone preview does not
+reproduce the camera's native color matrix, CC1 chroma stage or spatial ISP.
