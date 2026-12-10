@@ -1,4 +1,4 @@
-# A7C II 滤镜 0.6.6
+# A7C II 滤镜 0.6.7
 
 Sony A7C II（ILCE-7CM2）的独立第三方安卓滤镜客户端，支持 Android 8.0 及以上。
 

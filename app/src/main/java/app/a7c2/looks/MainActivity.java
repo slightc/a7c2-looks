@@ -495,6 +495,10 @@ public final class MainActivity extends Activity {
             return true;
         });
         if (!entry.builtIn) {
+            menu.getMenu().add("修改标题").setOnMenuItemClickListener(item -> {
+                renameDialog(entry);
+                return true;
+            });
             menu.getMenu().add("从滤镜库删除").setOnMenuItemClickListener(item -> {
                 confirmDelete(entry);
                 return true;
@@ -506,6 +510,29 @@ public final class MainActivity extends Activity {
     private void chooseForCamera(LookLibrary.Entry entry) {
         select(entry);
         navigate(Page.CAMERA);
+    }
+
+    private void renameDialog(LookLibrary.Entry entry) {
+        LinearLayout fields = column();
+        fields.setPadding(dp(22), dp(5), dp(22), 0);
+        EditText title = input(entry.name, "滤镜标题");
+        title.selectAll();
+        fields.addView(title);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("修改标题")
+                .setView(fields).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            try {
+                library.rename(entry.id, title.getText().toString());
+            } catch (Exception error) {
+                title.setError(detail(error));
+                return;
+            }
+            dialog.dismiss();
+            status = "已保存滤镜标题。";
+            refreshLibrary();
+            show();
+        }));
+        dialog.show();
     }
 
     private void confirmDelete(LookLibrary.Entry entry) {
