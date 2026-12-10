@@ -12,7 +12,7 @@ import java.util.List;
 
 final class PreviewCache {
     private static final String MODEL = "latent-tone-v2";
-    private static final String DEFAULT_CACHE = "latent-tone-v2-balloon";
+    private static final String DEFAULT_CACHE = "latent-tone-v2-balloon-original";
     private final Context context;
     private final AtomicFile replacement;
     private volatile int revision;
@@ -113,7 +113,7 @@ final class PreviewCache {
     }
 
     private void clearPreviews() throws IOException {
-        for (String name : new String[]{DEFAULT_CACHE, MODEL, "grid-tone-v1"}) {
+        for (String name : new String[]{DEFAULT_CACHE, "latent-tone-v2-balloon", MODEL, "grid-tone-v1"}) {
             File dir = new File(context.getCacheDir(), name);
             File[] files = dir.listFiles();
             if (files == null) continue;

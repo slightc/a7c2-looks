@@ -1,5 +1,3 @@
-Balloon street preview. Generated from a visual reference and processed with the Sony Look Lab Standard inverse color model.
+Balloon street preview. Generated from a visual reference and exported in sRGB.
 Visual reference: Sony Hong Kong Creative Look comparison, ST panel.
 https://www.sony.com.hk/zh/interchangeable-lens-cameras/creativelook
-Color model: https://github.com/slightc/sony-look-lab
-The preview is an sRGB reconstruction. It does not contain original sensor data.
