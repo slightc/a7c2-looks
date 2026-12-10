@@ -25,3 +25,45 @@ Java 源文件位于 `app/src/main/java/app/a7c2/looks/`。
 - 维护第三方署名与许可。签名密钥、编译产物和本机配置保留在 Git 之外。
 - 构建见 [README](README.md)。涉及 RAW 时用实际 ARW 和 DNG 核对像素解码及 APK 中的 ABI。
 - 提交消息使用英文，末尾附 `Co-authored-by: Hans <1433255094@qq.com>`。
+
+## Android 发布签名
+
+发布版沿用 v0.6.6 和 v0.6.7 的 APK 签名证书。密钥库格式为 PKCS#12（`.p12`），证书主题为 `CN=A7C2 Looks Debug`，证书 SHA-256 为：
+
+```text
+eca62c54d7169134f11dfd9e0e4b755dff09e1077785c326d3118e7e229ba4f7
+```
+
+从维护者的私有签名备份或签名环境取用原有密钥库。设置以下环境变量，密钥库和口令保留在 Git 之外，口令通过签名环境注入。
+
+| 变量 | 用途 |
+| --- | --- |
+| `A7C2_SIGNING_KEYSTORE` | 原始 `.p12` 密钥库的本地路径 |
+| `A7C2_SIGNING_KEY_ALIAS` | 密钥库中的签名条目别名 |
+| `A7C2_SIGNING_STORE_PASSWORD` | 密钥库口令 |
+| `A7C2_SIGNING_KEY_PASSWORD` | 私钥条目口令 |
+
+按 README 准备 Android 构建工具和 RAW 模块。在仓库根目录执行以下命令，确保 Android SDK Build Tools 中的 `apksigner` 和 `zipalign` 可用。
+
+```bash
+set -euo pipefail
+
+gradle :app:assembleRelease
+unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
+# 示例文件名，发布时替换为当前版本。
+signed_apk=app/build/outputs/apk/release/A7C2-Looks-0.6.7.apk
+
+zipalign -c 4 "$unsigned_apk"
+apksigner sign \
+  --ks "${A7C2_SIGNING_KEYSTORE:?}" \
+  --ks-type PKCS12 \
+  --ks-key-alias "${A7C2_SIGNING_KEY_ALIAS:?}" \
+  --ks-pass env:A7C2_SIGNING_STORE_PASSWORD \
+  --key-pass env:A7C2_SIGNING_KEY_PASSWORD \
+  --out "$signed_apk" "$unsigned_apk"
+
+apksigner verify --verbose --print-certs "$signed_apk"
+sha256sum "$signed_apk"
+```
+
+发布前确认签名验证成功，证书 SHA-256 与上面的指纹及上一版公开 APK 一致。核对包名为 `app.a7c2.looks`，版本名与发布标签一致，`versionCode` 大于上一版。把 **APK 文件**的 SHA-256 写入发布说明。
