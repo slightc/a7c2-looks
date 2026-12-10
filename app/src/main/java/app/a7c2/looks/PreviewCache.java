@@ -98,9 +98,20 @@ final class PreviewCache {
         }
     }
 
+    static Bitmap applyLook(byte[] packet, Bitmap reference) {
+        int width = reference.getWidth(), height = reference.getHeight();
+        int[] pixels = new int[width * height];
+        reference.getPixels(pixels, 0, width, 0, 0, width, height);
+        return applyLook(packet, pixels, width, height);
+    }
+
+    private static Bitmap applyLook(byte[] packet, int[] pixels, int width, int height) {
+        new PreviewColor(packet).apply(pixels);
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+    }
+
     private Bitmap render(LookLibrary.Entry entry, int[] pixels, int width, int height) throws IOException {
-        new PreviewColor(entry.packet).apply(pixels);
-        Bitmap result = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+        Bitmap result = applyLook(entry.packet, pixels, width, height);
         File target = file(entry), folder = target.getParentFile();
         try {
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("无法创建预览缓存");
@@ -123,12 +134,12 @@ final class PreviewCache {
         }
     }
 
-    private static void save(AtomicFile file, Bitmap bitmap, int quality) throws IOException {
+    static void save(AtomicFile file, Bitmap bitmap, int quality) throws IOException {
         FileOutputStream output = file.startWrite();
         try {
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)) throw new IOException("无法保存预览");
             file.finishWrite(output);
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             file.failWrite(output);
             throw error;
         }
