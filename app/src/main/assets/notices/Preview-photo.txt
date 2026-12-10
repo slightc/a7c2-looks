@@ -1,6 +1,5 @@
-Colourful houses in Burano(Venice)-msu-2023-0I9A6654-.jpg
-Photograph: Matthias Süßen (https://matthias-suessen.de/), via Wikimedia Commons.
-https://commons.wikimedia.org/wiki/File:Colourful_houses_in_Burano(Venice)-msu-2023-0I9A6654-.jpg
-License: CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/
-The bundled JPEG was resized; its six derived previews also apply filter simulations.
-The photograph and these derivative previews are distributed under CC BY-SA 4.0.
+Balloon street preview. Generated from a visual reference and processed with the Sony Look Lab Standard inverse color model.
+Visual reference: Sony Hong Kong Creative Look comparison, ST panel.
+https://www.sony.com.hk/zh/interchangeable-lens-cameras/creativelook
+Color model: https://github.com/slightc/sony-look-lab
+The preview is an sRGB reconstruction. It does not contain original sensor data.
