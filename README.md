@@ -1,4 +1,4 @@
-# A7C II 滤镜 0.6.0
+# A7C II 滤镜 0.6.1
 
 适用于已安装 A7C II Tools v3.11 机内接口的 Sony ILCE-7CM2。支持 Android 8.0 及以上。
 
@@ -14,7 +14,7 @@
 
 默认参考图是 Matthias Süßen 的 [布拉诺彩色房屋](https://commons.wikimedia.org/wiki/File:Colourful_houses_in_Burano(Venice)-msu-2023-0I9A6654-.jpg)，按 CC BY-SA 4.0 分发。设置可选普通图片或 RAW。RAW 通过 LibRaw 0.22.0 本地解码至 sRGB，使用相机白平衡，从 RAW 像素生成底图。已核对 Sony A7C II/A6000 ARW 和一份 DNG，其他机型和压缩类型取决于解码器支持。底图最长边 1200 px，不上传参考图。
 
-换参考图清除旧预览，按当前滤镜库顺序重建前 50 张，其余按需生成。滤镜卡片在副标题用文字展示机内图标缩写和滤镜来源。用户添加的滤镜可以删除。
+换参考图清除旧预览，按当前滤镜库顺序重建前 50 张，其余按需生成。滤镜卡片在副标题用文字展示机内图标缩写和滤镜来源。卡片右下角的三点按钮打开操作菜单，用户添加的滤镜可以删除。点开预览图后，可以直接选用滤镜写入槽位或用手机相机预览。
 
 本地 A7Look /2 预览用 A7C II Tools v3.11 的非线性色彩网格响应，色调仍近似，尚未重现完整矩阵、CC1 色度和机身 ISP。离线 CUBE 拟合继续使用原先的配套网格响应。Classic Chrome 的网格在 1,331 个 RGB 点与上游 Python 输出逐通道一致。另以 [上游历史直出样片](https://github.com/QAQLeonard/a7c2-tools/blob/v3.11/README.zh-CN.md#滤镜效果对比) 做并排比较。历史样片采用旧版配方且曝光等参数有变化，绿植等场景仍存在明显色差。
 

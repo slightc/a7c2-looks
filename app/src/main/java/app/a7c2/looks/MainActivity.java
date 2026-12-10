@@ -359,6 +359,10 @@ public final class MainActivity extends Activity {
     }
 
     private GalleryCard galleryCard(String name, String note, String empty) {
+        return galleryCard(name, note, empty, null);
+    }
+
+    private GalleryCard galleryCard(String name, String note, String empty, View more) {
         LinearLayout card = column();
         card.setBackground(background(WHITE));
         card.setClipToOutline(true);
@@ -390,13 +394,34 @@ public final class MainActivity extends Activity {
         secondary.setSingleLine();
         secondary.setEllipsize(TextUtils.TruncateAt.END);
         secondary.setMinimumHeight(dp(22));
-        add(caption, secondary, 3);
+        if (more == null) {
+            add(caption, secondary, 3);
+        } else {
+            LinearLayout footer = row();
+            secondary.setGravity(Gravity.CENTER_VERTICAL);
+            footer.addView(secondary, new LinearLayout.LayoutParams(0, -2, 1));
+            footer.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            caption.setPadding(dp(12), dp(11), dp(2), 0);
+            add(caption, footer, 0);
+        }
         add(card, caption, 0);
         return new GalleryCard(card, cover, placeholder, picture);
     }
 
     private View localCard(LookLibrary.Entry entry) {
-        GalleryCard card = galleryCard(entry.name, entry.iconText(entry.icon, entry.removeIcon) + " · " + entry.source, "生成预览");
+        android.widget.ImageButton more = new android.widget.ImageButton(this);
+        more.setImageResource(R.drawable.more_vertical);
+        more.setColorFilter(MUTED);
+        more.setScaleType(ImageView.ScaleType.CENTER);
+        more.setPadding(0, 0, 0, 0);
+        more.setContentDescription(entry.name + "，更多操作");
+        more.setTooltipText("更多操作");
+        more.setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x180b3676), null, background(WHITE)));
+        more.setEnabled(busy.isEmpty());
+        more.setOnClickListener(anchor -> showLookMenu(entry, anchor));
+        String subtitle = entry.iconText(entry.icon, entry.removeIcon) + " · " + entry.source;
+        GalleryCard card = galleryCard(entry.name, subtitle, "生成预览", more);
         String key = previews.key(entry);
         Bitmap thumbnail = images.get(key);
         if (thumbnail != null) card.photo(thumbnail);
@@ -405,7 +430,7 @@ public final class MainActivity extends Activity {
         card.cover.setOnClickListener(view -> {
             if (!busy.isEmpty() || !key.equals(previews.key(entry))) return;
             Bitmap ready = images.get(key);
-            if (ready != null) { compare(entry.name, ready); return; }
+            if (ready != null) { compare(entry, ready); return; }
             card.placeholder.setText("正在生成预览…");
             card.cover.setEnabled(false);
             IMAGES.execute(() -> {
@@ -417,7 +442,7 @@ public final class MainActivity extends Activity {
                         images.put(key, bitmap);
                         card.photo(bitmap);
                         card.cover.setEnabled(true);
-                        if (page == Page.LIBRARY && card.cover.isAttachedToWindow()) compare(entry.name, bitmap);
+                        if (page == Page.LIBRARY && card.cover.isAttachedToWindow()) compare(entry, bitmap);
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
@@ -428,18 +453,39 @@ public final class MainActivity extends Activity {
                 }
             });
         });
-        card.root.getChildAt(1).setOnClickListener(view -> {
-            if (!busy.isEmpty()) return;
-            String[] actions = entry.builtIn ? new String[]{"选用并写入槽位", "用手机相机预览", "设置机内显示"}
-                    : new String[]{"选用并写入槽位", "用手机相机预览", "设置机内显示", "从滤镜库删除"};
-            new AlertDialog.Builder(this).setTitle(entry.name).setItems(actions, (dialog, which) -> {
-                if (which == 0) { select(entry); navigate(Page.CAMERA); }
-                else if (which == 1) openLivePreview(entry);
-                else if (which == 2) displayDialog(entry);
-                else confirmDelete(entry);
-            }).show();
-        });
         return card.root;
+    }
+
+    private static final String WRITE_LOOK = "选用并写入槽位";
+    private static final String LIVE_LOOK = "用手机相机预览";
+
+    private void showLookMenu(LookLibrary.Entry entry, View anchor) {
+        if (!busy.isEmpty()) return;
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor, Gravity.END);
+        menu.getMenu().add(WRITE_LOOK).setOnMenuItemClickListener(item -> {
+            chooseForCamera(entry);
+            return true;
+        });
+        menu.getMenu().add(LIVE_LOOK).setOnMenuItemClickListener(item -> {
+            openLivePreview(entry);
+            return true;
+        });
+        menu.getMenu().add("设置机内显示").setOnMenuItemClickListener(item -> {
+            displayDialog(entry);
+            return true;
+        });
+        if (!entry.builtIn) {
+            menu.getMenu().add("从滤镜库删除").setOnMenuItemClickListener(item -> {
+                confirmDelete(entry);
+                return true;
+            });
+        }
+        menu.show();
+    }
+
+    private void chooseForCamera(LookLibrary.Entry entry) {
+        select(entry);
+        navigate(Page.CAMERA);
     }
 
     private void confirmDelete(LookLibrary.Entry entry) {
@@ -492,7 +538,7 @@ public final class MainActivity extends Activity {
         for (Runnable load : pending) load.run();
     }
 
-    private void compare(String name, Bitmap result) {
+    private void compare(LookLibrary.Entry entry, Bitmap result) {
         try {
             Bitmap original = previews.original();
             PhotoCompare compare = new PhotoCompare(this, original, result);
@@ -512,7 +558,19 @@ public final class MainActivity extends Activity {
             add(body, slider, 7);
             add(body, label("左侧原图 · 右侧滤镜预览。拖动滑块比较。", 13, MUTED), 3);
             add(body, label("手机模拟色彩 · 实际效果以相机为准", 12, MUTED), 5);
-            new AlertDialog.Builder(this).setTitle(name).setView(body).setPositiveButton("完成", null).show();
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(body);
+            AlertDialog dialog = new AlertDialog.Builder(this).setTitle(entry.name)
+                    .setView(scroll).setPositiveButton("完成", null).create();
+            add(body, button(WRITE_LOOK, BLUE, () -> {
+                dialog.dismiss();
+                chooseForCamera(entry);
+            }), 12);
+            add(body, button(LIVE_LOOK, SURFACE, () -> {
+                dialog.dismiss();
+                openLivePreview(entry);
+            }), 8);
+            dialog.show();
         } catch (Exception error) {
             android.widget.Toast.makeText(this, detail(error), android.widget.Toast.LENGTH_LONG).show();
         }
