@@ -34,7 +34,7 @@ Java 源文件位于 `app/src/main/java/app/a7c2/looks/`。
 eca62c54d7169134f11dfd9e0e4b755dff09e1077785c326d3118e7e229ba4f7
 ```
 
-从维护者的私有签名备份或签名环境取用原有密钥库。设置以下环境变量，密钥库和口令保留在 Git 之外，口令通过签名环境注入。
+有权限的维护者可从 [Google Drive 签名备份](https://drive.google.com/drive/folders/1d-RWAI5L9mOOhjiCdieJriwOaNfkhmzT) 或签名环境取用原有密钥库。设置以下环境变量，密钥库和口令保留在 Git 之外，口令通过签名环境注入。
 
 | 变量 | 用途 |
 | --- | --- |
