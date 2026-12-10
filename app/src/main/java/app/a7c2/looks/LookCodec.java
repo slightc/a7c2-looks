@@ -28,11 +28,16 @@ final class LookCodec {
     private static final int TABLE = 1215;
 
     static final class Imported {
-        final String name;
+        final String name, iconLabel;
         final byte[] packet;
 
         Imported(String name, byte[] packet) {
+            this(name, packet, "");
+        }
+
+        Imported(String name, byte[] packet, String iconLabel) {
             this.name = name;
+            this.iconLabel = iconLabel;
             this.packet = packet;
         }
     }
@@ -85,7 +90,11 @@ final class LookCodec {
         if (image == null) throw bad("无法读取图标");
         Bitmap small = Bitmap.createScaledBitmap(image, 22, 16, true);
         try {
-            return new Imported(name, wrap(color, mask(image), mask(small)));
+            String label = icon.optString("label").trim();
+            if (label.codePointCount(0, label.length()) > 4 || label.codePoints().anyMatch(Character::isISOControl)) {
+                label = "";
+            }
+            return new Imported(name, wrap(color, mask(image), mask(small)), label);
         } finally {
             small.recycle();
             image.recycle();
@@ -184,17 +193,6 @@ final class LookCodec {
     static byte[] color(byte[] packet) {
         return hasIcon(packet) ? Arrays.copyOfRange(packet, 16,
                 16 + ByteBuffer.wrap(packet, 8, 4).order(ByteOrder.LITTLE_ENDIAN).getInt()) : packet;
-    }
-
-    static Bitmap iconBitmap(byte[] packet) {
-        if (!hasIcon(packet)) return null;
-        int start = 16 + color(packet).length;
-        int[] pixels = new int[26 * 19];
-        for (int i = 0; i < pixels.length; i++) {
-            int gray = packet[start + i] & 255;
-            pixels[i] = 0xff000000 | gray * 0x010101;
-        }
-        return Bitmap.createBitmap(pixels, 26, 19, Bitmap.Config.ARGB_8888);
     }
 
     static byte[] stIcon(byte[] packet, byte[] st) {

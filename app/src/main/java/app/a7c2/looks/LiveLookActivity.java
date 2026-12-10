@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class LiveLookActivity extends Activity {
     private static final int CAMERA_PERMISSION = 101;
     private static final int BACKGROUND = 0xff10151f;
-    private static final long FRAME_PERIOD_MS = 65;
+    private static final long FRAME_PERIOD_MS = 30;
     private List<LookLibrary.Entry> entries;
     private CameraManager manager;
     private HandlerThread thread;
@@ -53,7 +53,9 @@ public final class LiveLookActivity extends Activity {
     private boolean foreground;
     private volatile boolean original;
     private volatile LookLut lut;
-    private volatile long lastFrame;
+    private long lastFrame;
+    // 处理线程借用此缓冲区，直到 UI 线程复制完像素并清除 frameQueued。
+    private CameraFrame frameBuffer;
     private final AtomicBoolean frameQueued = new AtomicBoolean();
     private PreviewView preview;
     private TextView status;
@@ -306,7 +308,10 @@ public final class LiveLookActivity extends Activity {
             lastFrame = now;
             Image.Plane[] planes = image.getPlanes();
             Rect crop = image.getCropRect();
-            CameraFrame frame = new CameraFrame(crop.width(), crop.height());
+            if (frameBuffer == null || frameBuffer.width != crop.width() || frameBuffer.height != crop.height()) {
+                frameBuffer = new CameraFrame(crop.width(), crop.height());
+            }
+            CameraFrame frame = frameBuffer;
             frame.convert(plane(planes[0]), plane(planes[1]), plane(planes[2]), crop.left, crop.top, original ? null : lut);
             runOnUiThread(() -> {
                 try {

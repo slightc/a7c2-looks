@@ -29,13 +29,25 @@ final class CameraFrame {
 
     void convert(Plane y, Plane u, Plane v, int left, int top, LookLut lut) {
         int at = 0;
-        for (int row = top; row < top+height; row++) for (int col = left; col < left+width; col++) {
-            int luminance = y.at(row,col);
-            int cb = u.at(row >> 1,col >> 1)-128, cr = v.at(row >> 1,col >> 1)-128;
-            int r = clamp(luminance + ((359*cr + 128) >> 8));
-            int g = clamp(luminance - ((88*cb + 183*cr + 128) >> 8));
-            int b = clamp(luminance + ((454*cb + 128) >> 8));
-            pixels[at++] = lut == null ? 0xff000000 | r << 16 | g << 8 | b : lut.apply(r,g,b);
+        int right = left + width;
+        for (int row = top; row < top + height; row++) {
+            int chromaRow = row >> 1;
+            for (int col = left; col < right;) {
+                int cb = u.at(chromaRow, col >> 1) - 128;
+                int cr = v.at(chromaRow, col >> 1) - 128;
+                int red = (359 * cr + 128) >> 8;
+                int green = -((88 * cb + 183 * cr + 128) >> 8);
+                int blue = (454 * cb + 128) >> 8;
+                // 每对相邻像素共享色度。奇数裁剪起点单独处理。
+                int end = Math.min(right, (col | 1) + 1);
+                do {
+                    int luminance = y.at(row, col++);
+                    int r = clamp(luminance + red);
+                    int g = clamp(luminance + green);
+                    int b = clamp(luminance + blue);
+                    pixels[at++] = lut == null ? 0xff000000 | r << 16 | g << 8 | b : lut.apply(r, g, b);
+                } while (col < end);
+            }
         }
     }
 

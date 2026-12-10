@@ -20,20 +20,28 @@ import java.util.List;
 
 final class LookLibrary {
     static final class Entry {
-        final String id, name, source, cameraName, icon;
+        final String id, name, source, cameraName, icon, originalIconLabel;
         final boolean removeIcon, builtIn;
         final byte[] packet;
 
-        Entry(String id, String name, String source, String cameraName, String icon,
+        Entry(String id, String name, String source, String cameraName, String icon, String originalIconLabel,
               boolean removeIcon, boolean builtIn, byte[] packet) {
             this.id = id;
             this.name = name;
             this.source = source;
             this.cameraName = cameraName;
             this.icon = icon;
+            this.originalIconLabel = originalIconLabel;
             this.removeIcon = removeIcon;
             this.builtIn = builtIn;
             this.packet = packet;
+        }
+
+        String iconText(String abbreviation, boolean useSt) {
+            if (useSt) return "ST";
+            if (!abbreviation.isEmpty()) return abbreviation;
+            if (!LookCodec.hasIcon(packet)) return "ST";
+            return originalIconLabel.isEmpty() ? "原图标" : originalIconLabel;
         }
     }
 
@@ -56,7 +64,7 @@ final class LookLibrary {
             }
             String name = row.getString("name");
             String id = id(packet);
-            entries.add(read(id, new Entry(id, name, "原装", name, "", false, true, packet)));
+            entries.add(read(id, new Entry(id, name, "原装", name, "", row.optString("icon_label"), false, true, packet)));
         }
         File[] files = directory.listFiles((folder, name) -> name.matches("[a-f0-9]{64}\\.json"));
         if (files != null) {
@@ -77,7 +85,7 @@ final class LookLibrary {
     synchronized boolean add(LookCodec.Imported look, String source) throws Exception {
         String id = id(look.packet);
         if (find(id) != null) return false;
-        save(new Entry(id, look.name, source, look.name, "", false, false, look.packet));
+        save(new Entry(id, look.name, source, look.name, "", look.iconLabel, false, false, look.packet));
         return true;
     }
 
@@ -91,7 +99,7 @@ final class LookLibrary {
     synchronized void display(Entry old, String cameraName, String icon, boolean removeIcon) throws Exception {
         String name = LookCodec.checkedName(cameraName);
         LookCodec.display(old.packet, icon, removeIcon);
-        save(new Entry(old.id, old.name, old.source, name, icon, removeIcon, old.builtIn, old.packet));
+        save(new Entry(old.id, old.name, old.source, name, icon, old.originalIconLabel, removeIcon, old.builtIn, old.packet));
     }
 
     byte[] asset(String name) throws IOException {
@@ -108,7 +116,9 @@ final class LookLibrary {
             byte[] packet = Base64.decode(data.getString("packet"), Base64.NO_WRAP);
             if (!id.equals(id(packet))) throw new IOException("滤镜库文件校验失败");
             return new Entry(id, data.getString("name"), data.getString("source"),
-                    data.getString("camera_name"), data.optString("icon"), data.optBoolean("remove_icon"),
+                    data.getString("camera_name"), data.optString("icon"),
+                    data.optString("original_icon_label", fallback == null ? "" : fallback.originalIconLabel),
+                    data.optBoolean("remove_icon"),
                     fallback != null, packet);
         }
     }
@@ -117,6 +127,7 @@ final class LookLibrary {
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建滤镜库");
         JSONObject data = new JSONObject().put("name", entry.name).put("source", entry.source)
                 .put("camera_name", entry.cameraName).put("icon", entry.icon).put("remove_icon", entry.removeIcon)
+                .put("original_icon_label", entry.originalIconLabel)
                 .put("packet", Base64.encodeToString(entry.packet, Base64.NO_WRAP));
         AtomicFile file = new AtomicFile(new File(directory, entry.id + ".json"));
         FileOutputStream output = file.startWrite();

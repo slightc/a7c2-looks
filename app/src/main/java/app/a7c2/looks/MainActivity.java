@@ -348,9 +348,8 @@ public final class MainActivity extends Activity {
         final FrameLayout cover;
         final TextView placeholder;
         final ImageView image;
-        final LinearLayout subtitle;
-        GalleryCard(LinearLayout root, FrameLayout cover, TextView placeholder, ImageView image, LinearLayout subtitle) {
-            this.root = root; this.cover = cover; this.placeholder = placeholder; this.image = image; this.subtitle = subtitle;
+        GalleryCard(LinearLayout root, FrameLayout cover, TextView placeholder, ImageView image) {
+            this.root = root; this.cover = cover; this.placeholder = placeholder; this.image = image;
         }
         void photo(Bitmap bitmap) {
             image.setImageBitmap(bitmap);
@@ -390,27 +389,18 @@ public final class MainActivity extends Activity {
         TextView secondary = label(note, 12, MUTED);
         secondary.setSingleLine();
         secondary.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout subtitle = row();
-        subtitle.setMinimumHeight(dp(22));
-        subtitle.addView(secondary, new LinearLayout.LayoutParams(0, -2, 1));
-        add(caption, subtitle, 3);
+        secondary.setMinimumHeight(dp(22));
+        add(caption, secondary, 3);
         add(card, caption, 0);
-        return new GalleryCard(card, cover, placeholder, picture, subtitle);
+        return new GalleryCard(card, cover, placeholder, picture);
     }
 
     private View localCard(LookLibrary.Entry entry) {
-        GalleryCard card = galleryCard(entry.name, entry.cameraName, "生成预览");
+        GalleryCard card = galleryCard(entry.name, entry.iconText(entry.icon, entry.removeIcon) + " · " + entry.cameraName, "生成预览");
         String key = previews.key(entry);
         Bitmap thumbnail = images.get(key);
         if (thumbnail != null) card.photo(thumbnail);
         else bindImage(card, key, () -> previews.read(entry), "生成预览");
-        ImageView glyph = new ImageView(this);
-        glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        glyph.setBackgroundColor(0xff000000);
-        renderIcon(glyph, entry, entry.icon, entry.removeIcon);
-        LinearLayout.LayoutParams glyphLayout = new LinearLayout.LayoutParams(dp(29), dp(21));
-        glyphLayout.rightMargin = dp(7);
-        card.subtitle.addView(glyph, 0, glyphLayout);
         card.cover.setContentDescription(entry.name + "，生成预览或比较原图");
         card.cover.setOnClickListener(view -> {
             if (!busy.isEmpty() || !key.equals(previews.key(entry))) return;
@@ -450,18 +440,6 @@ public final class MainActivity extends Activity {
             }).show();
         });
         return card.root;
-    }
-
-    private void renderIcon(ImageView field, LookLibrary.Entry entry, String text, boolean useSt) {
-        try {
-            byte[] packet = LookCodec.display(entry.packet, text, useSt);
-            if (!LookCodec.hasIcon(packet)) packet = library.asset("st.bin");
-            field.setImageBitmap(LookCodec.iconBitmap(packet));
-            field.setContentDescription(useSt ? "机内 ST 图标" : "机内图标预览");
-        } catch (Exception error) {
-            field.setImageDrawable(null);
-            field.setContentDescription("图标缩写无效");
-        }
     }
 
     private void confirmDelete(LookLibrary.Entry entry) {
@@ -569,14 +547,10 @@ public final class MainActivity extends Activity {
         add(fields, label("图标缩写 · 至多 4 个字符", 14, MUTED), 10);
         add(fields, icon, 2);
         add(fields, standard, 4);
-        ImageView glyph = new ImageView(this);
-        glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        glyph.setBackgroundColor(0xff000000);
-        LinearLayout.LayoutParams glyphSize = new LinearLayout.LayoutParams(dp(92), dp(67));
-        glyphSize.topMargin = dp(12);
-        glyphSize.gravity = Gravity.CENTER_HORIZONTAL;
-        fields.addView(glyph, glyphSize);
-        Runnable refresh = () -> renderIcon(glyph, entry, icon.getText().toString().trim(), standard.isChecked());
+        TextView iconPreview = label("", 14, MUTED);
+        add(fields, iconPreview, 8);
+        Runnable refresh = () -> iconPreview.setText("机内图标 · "
+                + entry.iconText(icon.getText().toString().trim(), standard.isChecked()));
         refresh.run();
         standard.setOnCheckedChangeListener((view, checked) -> { icon.setEnabled(!checked); refresh.run(); });
         icon.setEnabled(!standard.isChecked());
