@@ -2,7 +2,7 @@ package app.a7c2.looks;
 
 /** A sampled copy of the phone preview, baked once for repeated camera frames. */
 final class LookLut {
-    private static final int SIZE = 33;
+    static final int SIZE = 33;
     private static final int STRIDE = SIZE * SIZE;
     private static final int[] CELL = new int[256];
     private static final int[] WEIGHT = new int[256];
@@ -17,13 +17,20 @@ final class LookLut {
 
     private final int[] colors = new int[SIZE * STRIDE];
 
+    LookLut(PreviewColor model) {
+        model.bakeNative(colors, true);
+    }
+
     LookLut(byte[] packet, LiveAdjustments adjustments) {
         int index = 0;
         for (int r = 0; r < SIZE; r++) for (int g = 0; g < SIZE; g++) for (int b = 0; b < SIZE; b++) {
             colors[index++] = 0xff000000 | ((r*255+16)/32 << 16) | ((g*255+16)/32 << 8) | (b*255+16)/32;
         }
+        boolean neutral = adjustments.isNeutralBeforeLook();
         adjustments.applyBeforeLook(colors);
-        new PreviewColor(packet).apply(colors);
+        PreviewColor model = new PreviewColor(packet);
+        if (model.isNative()) model.bakeNative(colors, neutral);
+        else model.apply(colors);
         adjustments.applyAfterLook(colors);
     }
 

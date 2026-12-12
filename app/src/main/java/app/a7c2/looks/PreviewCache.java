@@ -11,8 +11,8 @@ import java.io.InputStream;
 import java.util.List;
 
 final class PreviewCache {
-    private static final String MODEL = "latent-tone-v2";
-    private static final String DEFAULT_CACHE = "latent-tone-v2-balloon-compressed";
+    private static final String MODEL = "native-color-v3";
+    private static final String DEFAULT_CACHE = "native-color-v3-balloon-compressed";
     private final Context context;
     private final AtomicFile replacement;
     private volatile int revision;
@@ -124,7 +124,7 @@ final class PreviewCache {
     }
 
     private void clearPreviews() throws IOException {
-        for (String name : new String[]{DEFAULT_CACHE, "latent-tone-v2-balloon-original", "latent-tone-v2-balloon", MODEL, "grid-tone-v1"}) {
+        for (String name : new String[]{DEFAULT_CACHE, "latent-tone-v2-balloon-compressed", "latent-tone-v2", "latent-tone-v2-balloon-original", "latent-tone-v2-balloon", MODEL, "grid-tone-v1"}) {
             File dir = new File(context.getCacheDir(), name);
             File[] files = dir.listFiles();
             if (files == null) continue;

@@ -12,7 +12,7 @@ Sony A7C II（ILCE-7CM2）的独立第三方安卓滤镜客户端，支持 Andro
 
 - **A7C II Tools** 是 QAQLeonard 维护的上游桌面项目，负责生成和安装兼容固件，并提供本 App 写入滤镜所需的机内接口。[上游项目](https://github.com/QAQLeonard/a7c2-tools)
 - **A7C II Looks** 负责手机端的滤镜管理、预览，以及通过 Wi-Fi 向已安装机内接口的相机写入滤镜。连接相机和写入槽位以 **A7C II Tools v3.11** 的「索尼云创内置接口」为兼容目标。初次安装固件请使用上游桌面工具。[v3.11 发布页](https://github.com/QAQLeonard/a7c2-tools/releases/tag/v3.11)
-- 本 App 的六款内置外观来自上游 v3.11 发布包。本地 A7Look /2 预览参考了上游的色彩网格模型。详见下文「构建和资源」及随包的[上游署名和许可](app/src/main/assets/notices/)。
+- 本 App 的六款内置外观来自上游 v3.11 发布包。本地 A7Look /2 预览移植了 Sony Look Lab 的中性参数原生色彩模型及上游色彩网格响应。详见下文「构建和资源」及随包的[上游署名和许可](app/src/main/assets/notices/)。
 
 感谢 **QAQLeonard 和 A7C II Tools 的贡献者**公开分享机内接口、A7Look 配方和色彩研究，让这些滤镜可以在安卓上预览和管理。
 
@@ -72,7 +72,7 @@ Sony A7C II（ILCE-7CM2）的独立第三方安卓滤镜客户端，支持 Andro
 
 换参考图清除旧预览，按当前滤镜库顺序重建前 50 张，其余按需生成。滤镜卡片在副标题用文字展示机内图标缩写和滤镜来源。卡片右下角的三点按钮打开操作菜单，用户添加的滤镜可以修改卡片标题或删除。预设滤镜的标题只读。点开预览图后，可以直接选用滤镜写入槽位或用手机相机预览。
 
-本地 A7Look /2 预览用 A7C II Tools v3.11 的非线性色彩网格响应，色调仍近似，尚未重现完整矩阵、CC1 色度和机身 ISP。离线 CUBE 拟合继续使用原先的配套网格响应。Classic Chrome 的网格在 1,331 个 RGB 点与上游 Python 输出逐通道一致。另以 [上游历史直出样片](https://github.com/QAQLeonard/a7c2-tools/blob/v3.11/README.zh-CN.md#滤镜效果对比) 做并排比较。历史样片采用旧版配方且曝光等参数有变化，绿植等场景仍存在明显色差。
+本地 A7Look /2 预览对假定为 ST 的 RGB 输入，使用配方的 baseline 反解，再应用 fitted 的 LM16 色相矩阵、Gamma、CC1、局部色度、高光去色、亮度映射及非线性残差网格。静态样张和手机预览共用 33³ LUT；/1 旧模型及离线 CUBE 拟合保持不变。六款内置配方已进行 Web/Java RGB 与 CIEDE2000 对照，详见 [A7Look 预览验证](docs/a7look-preview.md)。这只验证算法一致性，手机 ISP、非 ST 输入、RAW 解码及真实机内直出可能存在色差。
 
 导入 A7Look 和离线转换 CUBE 位于「设置 → 滤镜工具」。
 
@@ -83,7 +83,7 @@ Sony A7C II（ILCE-7CM2）的独立第三方安卓滤镜客户端，支持 Andro
 
 从本地滤镜的菜单选择「用手机相机预览」，或在「相机」页点「用手机相机实时预览」。授权后可以实时切换滤镜、原图和镜头。退出预览会关闭手机摄像头。这一流程不需要连接 A7C II，也不写入机身。
 
-实现参考 [sony-look-lab](https://github.com/slightc/sony-look-lab) 的先烘焙 33³ LUT、再逐帧查表的方式。Android 读取 Camera2 的 YUV 输出，并在后台用预先烘焙的 LUT 做三线性插值。输入是手机已处理的摄像头画面。sony-look-lab 内置的 A7M5 外观数据与本项目可导入的 A7C II A7Look 使用不同参数来源，因此实时预览的 LUT 从本项目现有的 `PreviewColor` 烘焙，两者共用同一颜色模型。
+实现参考 [sony-look-lab](https://github.com/slightc/sony-look-lab) 的先烘焙 33³ LUT、再逐帧查表的方式。Android 读取 Camera2 的 YUV 输出，并在后台用预先烘焙的 LUT 做三线性插值。输入是手机已处理的摄像头画面。sony-look-lab 内置的 A7M5 外观数据与本项目可导入的 A7C II A7Look 使用不同参数来源，因此实时预览按配方使用 A7C II 标定。相同 baseline 和 Gamma 横轴复用 ST 反解网格，逐帧路径维持整数三线性插值；非中性曝光、白平衡和外观滑块仍使用既有安卓近似，未声称与 Web 滑块逐项一致。
 
 ## 构建和资源
 

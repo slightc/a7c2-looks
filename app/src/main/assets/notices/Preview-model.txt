@@ -1,4 +1,11 @@
-LatentGrid.java ports the residual-grid response and calibrated coefficients from A7C II Tools v3.11:
-https://github.com/QAQLeonard/a7c2-tools/tree/v3.11/src/looks/looktool/r5fit
-See the separately bundled A7C2 Tools and R5ColorLab license notices. The phone preview does not
-reproduce the camera's native color matrix, CC1 chroma stage or spatial ISP.
+NativeLook.java ports the neutral A7Look /2 LM16, Gamma, effective CC1, local chroma,
+highlight desaturation, luminance and ST inverse color model from Sony Look Lab:
+https://github.com/slightc/sony-look-lab/tree/f9b04102a8b0d9535cc7ef3c7180e31a046166de
+LatentGrid.java ports the empirical residual response from A7C II Tools v3.11:
+https://github.com/QAQLeonard/a7c2-tools/tree/7d99d5e26cf367471153aa09a43740855f4b13ce/src/looks/looktool/r5fit
+Response data SHA-256: 1d74680defab8ceb9dfe92b39bb5e16cbcd0e73abbe62e9fd1126d980557b195.
+Required Notice: Copyright (c) 2026 QAQLeonard, for original project-authored code.
+The upstream original work is licensed under PolyForm Noncommercial 1.0.0.
+See A7C2Tools-PolyForm-Noncommercial.txt and the bundled R5ColorLab MIT notice
+(Preview-R5-ColorLab-MIT.txt). The preview is an empirical color model, not an
+implementation or certification of the camera's complete sensor and spatial ISP.

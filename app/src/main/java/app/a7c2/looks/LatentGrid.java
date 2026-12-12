@@ -43,6 +43,13 @@ final class LatentGrid {
     private LatentGrid() {}
 
     static int apply(byte[] packet, int offset, double r, double g, double b) {
+        double[] out = {r,g,b};
+        applyFloat(packet, offset, out);
+        return rgb(out[0]*255,out[1]*255,out[2]*255);
+    }
+
+    static void applyFloat(byte[] packet, int offset, double[] out) {
+        double r=out[0],g=out[1],b=out[2];
         double y = dot(MATRIX[0], r, g, b) * 255;
         double u = interpolate(dot(MATRIX[1], r, g, b) * 255, KNOTS, ENCODED[0]);
         double v = interpolate(dot(MATRIX[2], r, g, b) * 255, KNOTS, ENCODED[1]);
@@ -60,11 +67,11 @@ final class LatentGrid {
             du += w * packet[at + 405];
             dv += w * packet[at + 810];
         }
-        if (dy == 0 && du == 0 && dv == 0) return rgb(r*255, g*255, b*255);
+        if (dy == 0 && du == 0 && dv == 0) return;
         y += dy;
         u = interpolate(u + du, ENCODED[0], KNOTS);
         v = interpolate(v + dv, ENCODED[1], KNOTS);
-        return rgb(dot(INVERSE[0], y, u, v), dot(INVERSE[1], y, u, v), dot(INVERSE[2], y, u, v));
+        for(int i=0;i<3;i++) out[i]=clamp(dot(INVERSE[i],y,u,v)/255,1);
     }
 
     private static double affine(int k, double y, double u, double v) {

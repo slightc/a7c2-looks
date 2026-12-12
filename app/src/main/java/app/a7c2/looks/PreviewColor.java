@@ -2,12 +2,22 @@ package app.a7c2.looks;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
-/** Screen approximation of the stored correction grid and native tone curve. */
+/** ST-input preview for /2; historical screen approximation for /1. */
 final class PreviewColor {
     private static final int NODES = 405;
     private final byte[] packet;
     private final int grid;
+    private final NativeLook baseline, fitted;
+    // One bounded, immutable inverse cube; recipes sharing ST reuse this ~842 KiB.
+    // Publishing a completed entry atomically also allows still and live workers to share it.
+    private static volatile InverseCube inverseCube;
+    private static final class InverseCube {
+        final byte[] key;
+        final double[] nodes;
+        InverseCube(byte[] key, double[] nodes) { this.key = key; this.nodes = nodes; }
+    }
     private final double[] tone = new double[256];
 
     PreviewColor(byte[] packet) {
@@ -15,24 +25,9 @@ final class PreviewColor {
         grid = LookCodec.isFull(packet) ? 8 : 0;
         for (int i = 0; i < tone.length; i++) tone[i] = i / 255.0;
         ByteBuffer data = ByteBuffer.wrap(this.packet).order(ByteOrder.LITTLE_ENDIAN);
-        if (grid != 0) {
-            int before = 8 + 1215 + 12 + 32 + 512 + 276 + 16;
-            int after = before + 804;
-            int[] original = new int[128], fitted = new int[128];
-            for (int i = 0; i < 128; i++) {
-                original[i] = data.getInt(before + i * 4);
-                fitted[i] = data.getInt(after + i * 4);
-            }
-            for (int i = 0; i < 256; i++) {
-                double y = i * (0x3ffff / 255.0);
-                int j = 0;
-                while (j < 126 && original[j + 1] < y) j++;
-                int width = original[j + 1] - original[j];
-                double f = width <= 0 ? 0 : clamp((y - original[j]) / width, 0, 1);
-                double delta = (fitted[j] - original[j]) * (1 - f) + (fitted[j + 1] - original[j + 1]) * f;
-                tone[i] = clamp((y + delta) / 0x3ffff, 0, 1);
-            }
-        } else if (this.packet[1215] == 1) {
+        baseline = grid != 0 ? new NativeLook(this.packet, true) : null;
+        fitted = grid != 0 ? new NativeLook(this.packet, false) : null;
+        if (grid == 0 && this.packet[1215] == 1) {
             double a = data.getShort(1216) / 1024.0;
             double b = data.getShort(1218) / 1024.0;
             double c = data.getShort(1220) / 1024.0;
@@ -44,13 +39,19 @@ final class PreviewColor {
     }
 
     void apply(int[] pixels) {
+        if (fitted != null) {
+            // Bake once; still images and live frames use the same RGB approximation.
+            LookLut lut = new LookLut(this);
+            for (int j=0;j<pixels.length;j++) {
+                int source=pixels[j];
+                pixels[j]=(source & 0xff000000) | (lut.apply(source>>>16&255,source>>>8&255,source&255)&0xffffff);
+            }
+            return;
+        }
+
         for (int j = 0; j < pixels.length; j++) {
             int source = pixels[j];
             double r = tone[(source >> 16) & 255], g = tone[(source >> 8) & 255], b = tone[source & 255];
-            if (grid != 0) {
-                pixels[j] = (source & 0xff000000) | LatentGrid.apply(packet, grid, r, g, b);
-                continue;
-            }
             double y = .299*r + .587*g + .114*b;
             double cb = (b-y)/1.772, cr = (r-y)/1.402;
             double gy = clamp((y*255-16)*4/219, 0, 4);
@@ -68,6 +69,44 @@ final class PreviewColor {
             int bb = channel(b + dy + 1.772*du);
             pixels[j] = (source & 0xff000000) | (rr << 16) | (gg << 8) | bb;
         }
+    }
+
+    boolean isNative() { return fitted != null; }
+
+    void bakeNative(int[] colors, boolean neutral) {
+        double[] out = new double[3], matrix = new double[9], quad = new double[9];
+        double[] nodes = neutral ? neutralNodes() : null;
+        for (int i = 0; i < colors.length; i++) {
+            if (nodes != null) {
+                int j = 3*i;
+                fitted.render(nodes[j], nodes[j+1], nodes[j+2], out);
+            } else {
+                int c = colors[i];
+                sample((c>>>16&255)/255.0, (c>>>8&255)/255.0, (c&255)/255.0, out, matrix, quad);
+            }
+            colors[i] = 0xff000000 | channel(out[0])<<16 | channel(out[1])<<8 | channel(out[2]);
+        }
+    }
+
+    private double[] neutralNodes() {
+        byte[] key = NativeLook.baselineKey(packet);
+        InverseCube cached = inverseCube;
+        if (cached != null && Arrays.equals(key, cached.key)) return cached.nodes;
+        int size = LookLut.SIZE;
+        double[] nodes = new double[size*size*size*3];
+        double[] out = new double[3], matrix = new double[9], quad = new double[9];
+        int i = 0;
+        for (int r = 0; r < size; r++) for (int g = 0; g < size; g++) for (int b = 0; b < size; b++) {
+            baseline.invert(r/(size-1.0), g/(size-1.0), b/(size-1.0), out, matrix, quad);
+            nodes[i++] = out[0]; nodes[i++] = out[1]; nodes[i++] = out[2];
+        }
+        inverseCube = new InverseCube(key, nodes);
+        return nodes;
+    }
+
+    void sample(double r,double g,double b,double[] out,double[] matrix,double[] quad) {
+        baseline.invert(r,g,b,out,matrix,quad);
+        fitted.render(out[0],out[1],out[2],out);
     }
 
     private static int channel(double v) { return (int) Math.round(clamp(v, 0, 1)*255); }

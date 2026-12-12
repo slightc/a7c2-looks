@@ -60,11 +60,17 @@ final class LiveAdjustments {
 
     void set(Control control, int value) { values[control.ordinal()] = value; }
 
+    boolean isNeutralBeforeLook() {
+        WhiteBalance preset = WhiteBalance.values()[get(Control.WB_PRESET)];
+        int temperature = preset == WhiteBalance.MANUAL ? get(Control.KELVIN) : preset.kelvin;
+        return temperature == 55 && preset.tint == 0 && get(Control.EXPOSURE) == 0
+                && get(Control.AMBER) == 0 && get(Control.MAGENTA) == 0;
+    }
+
     void applyBeforeLook(int[] samples) {
         WhiteBalance preset = WhiteBalance.values()[get(Control.WB_PRESET)];
         int temperature = preset == WhiteBalance.MANUAL ? get(Control.KELVIN) : preset.kelvin;
-        if (temperature == 55 && preset.tint == 0 && get(Control.EXPOSURE) == 0
-                && get(Control.AMBER) == 0 && get(Control.MAGENTA) == 0) return;
+        if (isNeutralBeforeLook()) return;
         double mired = 1e4 / temperature - 10.0 * get(Control.AMBER);
         double[] white = whitePoint(1e6 / Math.max(40, Math.min(600, mired)));
         double r = (REFERENCE[0] / white[0]) / (REFERENCE[1] / white[1]);
